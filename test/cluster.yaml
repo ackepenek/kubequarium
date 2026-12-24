@@ -1,0 +1,209 @@
+# Good and broken apps for a local kind cluster, one for each problem the app explains.
+apiVersion: v1
+kind: Namespace
+metadata: { name: shop }
+---
+apiVersion: v1
+kind: Namespace
+metadata: { name: trouble }
+---
+# What Kubequarium needs, and nothing more. The live test runs as this user.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubequarium }
+rules:
+  - { apiGroups: [""], resources: [pods, nodes, events, services, namespaces], verbs: [get, list, watch] }
+  - { apiGroups: [""], resources: [pods/log], verbs: [get] }
+  - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets], verbs: [get, list, watch] }
+  - { apiGroups: [batch], resources: [jobs, cronjobs], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: kubequarium }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: kubequarium }
+subjects: [{ apiGroup: rbac.authorization.k8s.io, kind: User, name: kubequarium-viewer }]
+---
+# Only for -allow-write. Nobody has this role until you bind it.
+# "patch" on a workload allows more than a restart. Kubernetes has no smaller right for it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubequarium-write }
+rules:
+  - { apiGroups: [apps], resources: [deployments/scale, statefulsets/scale], verbs: [patch] }
+  - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets], verbs: [patch] }
+  - { apiGroups: [""], resources: [pods], verbs: [delete] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: web, namespace: shop }
+spec:
+  replicas: 3
+  selector: { matchLabels: { app: web } }
+  template:
+    metadata: { labels: { app: web } }
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: busybox:1.37
+          command: [sh, -c, 'i=0; while true; do i=$((i+1)); echo "tick $i"; sleep 1; done']
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: crash, namespace: trouble }
+spec:
+  selector: { matchLabels: { app: crash } }
+  template:
+    metadata: { labels: { app: crash } }
+    spec:
+      containers:
+        - { name: app, image: 'busybox:1.37', command: [sh, -c, 'echo "fatal: cannot start"; exit 3'] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: hungry, namespace: trouble }
+spec:
+  selector: { matchLabels: { app: hungry } }
+  template:
+    metadata: { labels: { app: hungry } }
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37
+          command: [sh, -c, 'echo eating; exec tail /dev/zero']
+          resources: { limits: { memory: 16Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: typo, namespace: trouble }
+spec:
+  selector: { matchLabels: { app: typo } }
+  template:
+    metadata: { labels: { app: typo } }
+    spec:
+      containers: [{ name: app, image: 'busybox:no-such-version' }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: forgetful, namespace: trouble }
+spec:
+  selector: { matchLabels: { app: forgetful } }
+  template:
+    metadata: { labels: { app: forgetful } }
+    spec:
+      containers:
+        - { name: app, image: 'busybox:1.37', command: [sleep, '9999'], envFrom: [{ configMapRef: { name: missing } }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: dizzy, namespace: trouble }
+spec:
+  selector: { matchLabels: { app: dizzy } }
+  template:
+    metadata: { labels: { app: dizzy } }
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - { name: app, image: 'busybox:1.37', command: [sleep, '9999'], readinessProbe: { exec: { command: ['false'] } } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: giant, namespace: trouble }
+spec:
+  selector: { matchLabels: { app: giant } }
+  template:
+    metadata: { labels: { app: giant } }
+    spec:
+      containers:
+        - { name: app, image: 'busybox:1.37', command: [sleep, '9999'], resources: { requests: { memory: 900Gi } } }
+---
+apiVersion: batch/v1
+kind: Job
+metadata: { name: done, namespace: shop }
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers: [{ name: app, image: 'busybox:1.37', command: ['true'] }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: web, namespace: shop }
+spec:
+  selector: { app: web }
+  ports: [{ name: http, port: 80, targetPort: 8080 }]
+---
+# No pod has this label, so the page shows a warning.
+apiVersion: v1
+kind: Service
+metadata: { name: nobody, namespace: shop }
+spec:
+  selector: { app: nobody }
+  ports: [{ name: http, port: 80 }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: db, namespace: shop }
+spec:
+  clusterIP: None
+  selector: { app: db }
+  ports: [{ name: db, port: 5432 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: db, namespace: shop }
+spec:
+  serviceName: db
+  replicas: 2
+  selector: { matchLabels: { app: db } }
+  template:
+    metadata: { labels: { app: db } }
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{ name: app, image: 'busybox:1.37', command: [sleep, '999999'] }]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: log-agent, namespace: shop }
+spec:
+  selector: { matchLabels: { app: log-agent } }
+  template:
+    metadata: { labels: { app: log-agent } }
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers: [{ name: app, image: 'busybox:1.37', command: [sleep, '999999'] }]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: report, namespace: shop }
+spec:
+  schedule: '*/5 * * * *'
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers: [{ name: app, image: 'busybox:1.37', command: [sh, -c, 'echo "report done"'] }]
+---
+# A pod alone, with two containers.
+apiVersion: v1
+kind: Pod
+metadata: { name: two, namespace: shop, labels: { app: two } }
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - { name: app, image: 'busybox:1.37', command: [sh, -c, 'while true; do echo "from app"; sleep 2; done'] }
+    - { name: helper, image: 'busybox:1.37', command: [sh, -c, 'while true; do echo "from helper"; sleep 3; done'] }
+---
+# Ends without an error again and again. Not in "trouble": the layout test needs exactly six workloads there.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: quitter, namespace: shop }
+spec:
+  selector: { matchLabels: { app: quitter } }
+  template:
+    metadata: { labels: { app: quitter } }
+    spec:
+      containers: [{ name: app, image: 'busybox:1.37', command: [sh, -c, 'echo "all done"'] }]

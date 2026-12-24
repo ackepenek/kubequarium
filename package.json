@@ -1,0 +1,17 @@
+{
+  "name": "kubequarium",
+  "version": "0.2.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "See what runs in your Kubernetes cluster, and what is wrong",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/web/*.test.js && go test .",
+    "app": "node build.mjs && go build -o kubequarium ."
+  },
+  "devDependencies": {
+    "@fontsource/baloo-2": "^5.3.1",
+    "esbuild": "^0.28.2"
+  }
+}

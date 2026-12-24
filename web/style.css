@@ -1,0 +1,10 @@
+/* All styles of the app. Scripts do not import CSS, so Node can load them in tests. */
+@import './base.css';
+@import './figure.css';
+@import './topbar.css';
+@import './action-dialog.css';
+@import './help.css';
+@import './scene.css';
+@import './story.css';
+@import './lists.css';
+@import './panel.css';

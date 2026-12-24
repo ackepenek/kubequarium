@@ -1,0 +1,35 @@
+{
+  "info": {
+    "namespace": "", "contexts": [{ "name": "kind-a", "cluster": "kind-a", "current": true, "writable": false }],
+    "kubeconfig": ["/home/me/.kube/config"], "pathSeparator": ":", "error": { "code": "kubeconfig", "message": "yaml: line 3" }
+  },
+  "message": { "kind": "workload", "type": "ERROR", "object": { "code": "forbidden", "text": "jobs is forbidden" }, "source": "Job" },
+  "logLine": { "container": "app", "time": "2026-01-02T03:04:05.123Z", "line": "", "note": "the last run", "code": "other", "end": { "exitCode": 3 } },
+  "action": { "verb": "scale", "kind": "Deployment", "ns": "shop", "name": "web", "replicas": 0, "uid": "u1" },
+  "result": { "ok": true, "generation": 4 },
+  "problem": { "code": "readonly", "message": "read-only" },
+  "pod": {
+    "id": "shop/web-1", "uid": "u1", "ns": "shop", "name": "web-1", "owner": "web", "ownerKind": "Deployment", "node": "node-a",
+    "image": "web:1", "phase": "Running", "ready": false, "notReadySince": "2026-01-02T03:04:05Z", "restarts": 3, "exitCode": 1,
+    "reason": "CrashLoopBackOff", "message": "back-off", "memLimitMi": 64, "restartPolicy": "Always", "created": "2026-01-02T03:04:05Z",
+    "ip": "10.1.0.7", "labels": { "app": "web" },
+    "conditions": [{ "type": "Ready", "status": "False", "reason": "ContainersNotReady", "message": "", "since": null }],
+    "containers": [{
+      "name": "app", "image": "web:1", "init": false, "ready": false, "restartPolicy": "", "state": "waiting", "reason": "CrashLoopBackOff", "message": "back-off",
+      "startedAt": null, "exitCode": null, "restarts": 3, "memLimitMi": 64, "lastExitCode": 0, "lastReason": "Completed", "lastFinishedAt": "2026-01-02T03:04:05Z"
+    }]
+  },
+  "workload": {
+    "id": "Deployment/shop/web", "uid": "u2", "kind": "Deployment", "ns": "shop", "name": "web", "created": "2026-01-02T03:04:05Z",
+    "desired": 3, "ready": 2, "updated": 3, "available": 2, "replicas": 3, "partition": 0, "generation": 4, "observedGeneration": 4,
+    "paused": false, "suspended": false, "strategy": "RollingUpdate", "schedule": "", "lastRun": null, "active": 0, "succeeded": 0, "failed": 0,
+    "owner": "", "images": ["web:1"], "selector": {}, "conditions": []
+  },
+  "service": {
+    "id": "shop/web", "ns": "shop", "name": "web", "created": null, "type": "ClusterIP", "clusterIP": "10.96.0.1", "external": [], "selector": { "app": "web" },
+    "ports": [{ "name": "http", "port": 80, "target": "http", "nodePort": 0, "protocol": "TCP" }]
+  },
+  "node": { "id": "node-a", "name": "node-a", "created": null, "ready": true, "unschedulable": false, "version": "v1.34.0", "cpu": 8, "memoryMi": 32768, "maxPods": 110, "conditions": [] },
+  "namespace": { "id": "shop", "name": "shop", "phase": "Active" },
+  "event": { "id": "shop/web.1", "warning": true, "reason": "BackOff", "message": "back-off", "count": 2, "time": "2026-01-02T03:04:05Z", "ns": "shop", "kind": "Pod", "name": "web-1" }
+}

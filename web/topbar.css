@@ -1,0 +1,152 @@
+/* Package B: topbar.js, picker.js and notice.js. Class names start with "topbar-", "picker-" and "notice-". */
+
+/* TOP BAR. No control has a border: the words are enough. */
+.topbar-brand { display: flex; align-items: center; gap: 10px; flex: none; width: 188px; }
+.topbar-name { font: 700 18px/24px var(--heading); }
+.topbar-choice { min-width: 0; gap: 6px; padding: 0 10px; font-weight: 400; }
+.topbar-choice > :first-child { display: flex; min-width: 0; overflow: hidden; }
+.topbar-choice .icon { color: var(--muted); }
+#topbar .button:hover:not(:disabled), #menu-end .button:hover, #menu-start .button:hover, .topbar-choice[aria-expanded=true], .topbar-lock[aria-expanded=true] { background: var(--pick); color: var(--ink); }
+.topbar-slash { flex: none; }
+/* The search gives its room first, then the long names */
+.topbar-cluster { flex: 0 1 auto; max-width: 300px; }
+.topbar-namespace { flex: 0 1 auto; max-width: 240px; }
+.topbar-search { position: relative; flex: 0 20 280px; min-width: 120px; margin-right: 8px; }
+.topbar-search > .icon { position: absolute; left: 11px; top: calc(50% - 8px); color: var(--muted); pointer-events: none; }
+.topbar-input { width: 100%; padding: 0 32px 0 34px; border-color: transparent; background: var(--pick); }
+.topbar-input::placeholder, .picker-filter::placeholder, .notice-form .input::placeholder { color: var(--muted); opacity: 1; }
+.topbar-found, .topbar-hint { position: absolute; right: 10px; top: calc(50% - 8px); background: var(--pick); pointer-events: none; }
+.topbar-search:has(.topbar-found:not([hidden])) .topbar-input { padding-right: 86px; }
+.topbar-hint { padding: 0 2px; font-family: var(--mono); line-height: 15px; }
+.topbar-space { flex: 1 1 0; }
+/* "Live, read-only" is quiet. Everything that is not live, and "Changes allowed", is not. */
+.topbar-link { flex: none; margin-left: 12px; white-space: nowrap; color: var(--muted); font-size: 12px; line-height: 16px; }
+.topbar-link::after { content: ','; }
+.topbar-link[data-link=off] { color: var(--bad-t); font-weight: 600; }
+.topbar-link[data-link=partly] { color: var(--warn-t); font-weight: 600; }
+.topbar-lock { flex: none; padding: 0 6px 0 4px; color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
+.topbar-lock:not([data-open]) .icon { display: none; }
+.topbar-lock:not([data-open]) span { text-transform: lowercase; }
+.topbar-lock[data-open], #topbar .topbar-lock[data-open]:hover { margin-left: 4px; padding: 0 10px; background: var(--warn-soft); color: var(--warn-t); font-weight: 600; }
+.topbar-motion, .topbar-theme, .topbar-help, .topbar-search-button { flex: none; color: var(--muted); }
+.topbar-motion[aria-disabled=true] { opacity: .55; cursor: default; }
+[data-theme=light] .topbar-theme .icon:first-child, [data-theme=dark] .topbar-theme .icon:last-child { display: none; }
+.topbar-search-button, .topbar-end-search { display: none; }
+
+/* What stands inside a floating menu */
+.topbar-menu { transition: opacity .12s; }
+@starting-style { .topbar-menu { opacity: 0; } }
+.topbar-clusters { width: min(440px, calc(100vw - 34px)); }
+.topbar-why:focus { outline: none; }
+.topbar-why { display: grid; gap: 8px; width: min(320px, calc(100vw - 34px)); padding: 8px; }
+.topbar-flag { white-space: nowrap; }
+.topbar-why code { padding: 8px 10px; border-radius: 8px; background: var(--sunk); overflow-wrap: anywhere; }
+
+@media (max-width: 1099px) {
+  .topbar-brand { width: auto; margin-right: 4px; }
+  .topbar-cluster { max-width: 200px; }
+  .topbar-namespace { max-width: 170px; }
+}
+@media (max-width: 999px) {
+  .topbar-name { display: none; }
+}
+@media (max-width: 799px) {
+  #topbar { gap: 4px; padding: 0 8px 0 12px; }
+  .topbar-link, .topbar-slash { display: none; }
+  .topbar-link[data-link=off], .topbar-link[data-link=partly] { display: block; margin-left: 0; }
+  .topbar-link::after { content: none; }
+  .topbar-lock { width: 44px; padding: 0; }
+  .topbar-lock:not([data-open]) .icon { display: block; }
+  .topbar-lock span { display: none; }
+  .topbar-cluster { flex: 0 1 auto; max-width: none; }
+  .topbar-search { display: none; }
+  .topbar-search-button { display: inline-flex; }
+  .topbar-search-button[data-active] { background: var(--accent-soft); color: var(--accent); }
+  #topbar[data-search] > :not(.topbar-search, .topbar-brand) { display: none; }
+  #topbar[data-search] .topbar-search { display: flex; flex: 1; gap: 4px; margin-right: 0; }
+  .topbar-end-search { display: inline-flex; flex: none; }
+  .topbar-hint { display: none; }
+  .topbar-found { right: 58px; }
+  #menu-start, #menu-end { flex: none; align-items: center; }
+  .topbar-namespace, #menu-end .button { min-height: 40px; }
+  .topbar-namespace { max-width: 200px; background: var(--pick); }
+  #menu-end .button { width: 44px; }
+}
+
+/* PICKER, and its lists in the menus */
+.picker-column { display: grid; justify-items: center; gap: 8px; width: min(560px, 100% - 32px); margin: 0 auto; padding: 12vh 0 40px; text-align: center; }
+.picker-column h1 { margin-top: 12px; text-wrap: balance; }
+.picker-column > .picker-list, .picker-column > .picker-rows { width: 100%; margin-top: 16px; text-align: left; }
+.picker-list, .picker-rows { display: grid; gap: 8px; }
+.picker-list > * { min-width: 0; }
+.picker-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.picker-row:hover:not(.picker-gray) { border-color: var(--line-strong); background: var(--sunk); }
+.picker-row[aria-current] { border-color: var(--accent); background: var(--pick); }
+.picker-row, .picker-lock { position: relative; }
+.picker-names { display: grid; flex: 1; min-width: 0; }
+.picker-names b { display: flex; }
+.picker-names > .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-names b { font-weight: 600; }
+.picker-tag { flex: none; padding: 2px 8px; border-radius: 8px; background: var(--pick); }
+.picker-row[aria-current] .picker-tag { background: var(--surface); }
+.picker-lock { display: flex; flex: none; align-items: center; gap: 6px; }
+.picker-demo { margin-top: 12px; border-style: dashed; border-color: var(--line-strong); }
+.picker-gray .gray-row { width: 45%; }
+.picker-gray:nth-child(2) .gray-row { width: 60%; }
+.picker-filter { width: 100%; }
+.picker-none { padding: 8px; }
+.picker-message { display: grid; gap: 4px; width: 100%; margin-top: 12px; padding: 12px 16px; border-radius: 12px; background: var(--sunk); overflow-wrap: anywhere; }
+.picker-bad { background: var(--bad-soft); }
+.picker-bad b { color: var(--bad-t); }
+.picker-warn { background: var(--warn-soft); }
+.picker-again { margin-top: 8px; }
+
+.menu .picker-list { gap: 4px; }
+.menu .picker-rows { gap: 2px; }
+.menu .picker-row { min-height: 52px; padding: 6px 12px; border-color: transparent; border-radius: 8px; }
+.menu .picker-row[aria-current] { border-color: var(--accent); }
+.menu .picker-lock span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.menu .picker-demo { margin-top: 4px; border-color: var(--line-strong); }
+.menu .picker-filter { position: sticky; top: 0; z-index: 1; margin-bottom: 4px; }
+
+.picker-namespaces { width: min(320px, calc(100vw - 34px)); }
+.picker-options { display: grid; gap: 2px; max-height: min(50vh, 400px); margin-top: 8px; overflow: auto; }
+.picker-option { display: flex; align-items: center; gap: 8px; min-height: var(--control); padding: 0 10px 0 8px; border-radius: 8px; cursor: pointer; }
+.picker-option:hover { background: var(--sunk); }
+.picker-option[aria-selected=true] { background: var(--pick); }
+.picker-option[data-chosen] .picker-option-name { font-weight: 600; }
+.picker-option .small { flex: none; }
+.picker-option-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-check { flex: none; width: 16px; color: var(--accent); }
+
+/* Muted text would have too little contrast on yellow and red */
+.notice-warn, .notice-bad, .picker-warn, .picker-bad { --muted: var(--ink); }
+
+/* NOTICE */
+.notice-bar { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 24px; border-bottom: 1px solid var(--line); }
+.notice-bar p { flex: none; max-width: calc(100% - 130px); }
+.notice-bar b { font-weight: 600; }
+.notice-bar .button { flex: none; min-height: 32px; margin-left: auto; }
+.notice-warn { background: var(--warn-soft); }
+.notice-bad { background: var(--bad-soft); }
+.notice-detail { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.notice-tools { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 24px; border-bottom: 1px solid var(--line); overflow: auto hidden; scrollbar-width: none; }
+.notice-tools .button { flex: none; min-height: 32px; }
+.notice-tools > span { flex: none; }
+[data-full] > .notice-tools { display: none; }
+.notice-page { display: grid; justify-items: center; gap: 12px; width: min(560px, 100% - 32px); margin: 0 auto; padding: 12vh 0 40px; text-align: center; }
+.notice-page > * { max-width: 100%; }
+.notice-page h1 { overflow-wrap: anywhere; text-wrap: balance; }
+.notice-error { margin: 0; padding: 10px 14px; border-radius: 8px; background: var(--sunk); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notice-form, .notice-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+.notice-form { width: min(400px, 100%); flex-wrap: nowrap; }
+.notice-form .input { flex: 1; min-width: 0; }
+
+@media (max-width: 799px) {
+  .picker-row { padding: 8px 12px; }
+  .picker-column .picker-lock span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .notice-bar { flex-wrap: wrap; gap: 2px 12px; padding: 8px 16px; }
+  .notice-bar p { max-width: 100%; }
+  .notice-bar .button { min-height: 44px; margin-left: 0; }
+  .notice-tools { padding: 4px 16px; }
+}

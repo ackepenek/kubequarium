@@ -1,0 +1,126 @@
+/* Package D. Class names start with "lists-". The width of the list decides, not the window: the panel takes room. */
+.lists { container: lists / inline-size; }
+.lists-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 12px; }
+.lists-chips { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -10px; }
+.lists-chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--muted); }
+.lists-chip:hover { background: var(--sunk); color: var(--ink); }
+.lists-chip[aria-pressed=true] { background: var(--pick); color: var(--ink); font-weight: 600; }
+.lists-chip .number { font-weight: 400; }
+
+.lists-box { position: relative; overflow: clip; margin: 0 -12px; }
+.lists-over { position: sticky; top: 44px; z-index: 3; height: 0; text-align: center; }
+.lists-new { min-height: 28px; border-color: var(--accent); border-radius: 14px; color: var(--accent); box-shadow: var(--shadow); }
+.lists-box table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+
+.lists-box th { position: sticky; top: 0; z-index: 2; height: 36px; padding: 0; background: var(--surface); border-bottom: 1px solid var(--line); text-align: left; font-weight: 600; }
+.lists-box th button { display: flex; align-items: center; gap: 6px; width: 100%; height: 35px; padding: 0 12px; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; }
+.lists-box th button:hover, .lists-box th:not([aria-sort=none]) button { color: var(--ink); }
+.lists-box th button:focus-visible { outline-offset: -3px; }
+.lists-box th .icon { visibility: hidden; }
+.lists-box th:not([aria-sort=none]) .icon { visibility: visible; }
+.lists-box th[aria-sort=descending] .icon { transform: rotate(180deg); }
+
+.lists-box td { height: 40px; padding: 0 12px; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lists-box tbody tr:last-child td { border-bottom: 0; }
+.lists-box tbody tr { cursor: pointer; scroll-margin: 40px 0 8px; }
+.lists-box tbody tr:not(:has(a.lists-open)) { cursor: default; }
+.lists-box tbody tr:hover td { background: var(--sunk); }
+.lists-box tbody tr[data-chosen] td { background: var(--sunk); }
+.lists-box tbody tr[data-chosen] td:first-child { box-shadow: inset 3px 0 var(--accent); }
+.lists-box tbody tr:has(.lists-open:focus-visible) { outline: 3px solid var(--accent); outline-offset: -3px; }
+.lists-box .lists-open:focus-visible { outline: 0; }
+.lists-gone { opacity: .55; }
+.lists-gone .long-name { text-decoration: line-through; }
+
+.lists-box .number { text-align: right; }
+.lists-box th.number button { flex-direction: row-reverse; justify-content: start; }
+.lists-box td > * { max-width: 100%; vertical-align: middle; }
+.lists-box td > span { display: inline-block; overflow: hidden; text-overflow: ellipsis; }
+.lists-box td > .kind-label, .lists-box td > a { display: inline-flex; }
+.lists-open { gap: 6px; color: inherit; font-weight: 600; text-decoration: none; scroll-margin: 60px 0 24px; }
+.lists-events .lists-open { font-weight: 400; }
+.lists-prefix { display: none; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+.lists-pods .lists-prefix { display: inline; }
+.lists[data-ns] .lists-prefix { display: none; }
+.lists-link { min-width: 0; color: inherit; text-decoration: none; }
+.lists-link:hover { color: var(--accent); text-decoration: underline; }
+
+.lists-bang { display: inline-block; flex: none; }
+
+/* WIDTHS. Name and Message take the rest. */
+.lists-box .lists-icon { width: 36px; padding: 0 0 0 12px; }
+.lists-box th.lists-icon button { padding: 0; }
+.lists-box .lists-age { width: 72px; }
+.lists-box .lists-kind { width: 130px; }
+.lists-box .lists-ns { width: 140px; }
+.lists[data-ns] .lists-box .lists-ns, .lists-pods .lists-ns { display: none; }
+.lists-workloads .lists-pods, .lists-services .lists-pods { width: 144px; }
+.lists-box .lists-images { width: 220px; }
+.lists-box .lists-state { width: 230px; }
+.lists-box .lists-restarts { width: 92px; }
+.lists-box .lists-workload, .lists-box .lists-node { width: 150px; }
+.lists-box .lists-type { width: 120px; }
+.lists-box .lists-address { width: 150px; }
+.lists-box .lists-ports { width: 160px; }
+.lists-events .lists-name { width: 260px; }
+.lists-events .lists-reason { width: 150px; }
+.lists-box .lists-count { width: 76px; }
+.lists-box td > .lists-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 6px 0; white-space: normal; overflow-wrap: anywhere; }
+.lists-why { display: none; }
+
+@container lists (max-width: 930px) {
+  .lists-pods .lists-node, .lists-workloads .lists-images { display: none; }
+  .lists-services .lists-ns { display: none; }
+  .lists-services .lists-prefix { display: inline; }
+}
+@container lists (max-width: 800px) {
+  .lists-pods .lists-workload, .lists-events .lists-count { display: none; }
+  .lists-events .lists-reason { display: none; }
+  .lists-why { display: inline; }
+  .lists-events .lists-name { width: 220px; }
+}
+@container lists (max-width: 720px) {
+  .lists-workloads .lists-ns, .lists-services .lists-ports { display: none; }
+  .lists-workloads .lists-prefix { display: inline; }
+}
+@container lists (max-width: 620px) {
+  .lists-pods .lists-restarts, .lists-services .lists-type, .lists-workloads .lists-age { display: none; }
+  .lists-box .lists-state { width: 156px; } /* the label is enough: the open panel has the reason */
+  .lists-state .muted { display: none; }
+}
+
+.lists-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; }
+.lists-foot:empty, .lists-foot:not(:has(*)) { display: none; }
+.lists-box table:not([hidden]) + .lists-foot { border-top: 1px solid var(--line); }
+.lists-gray { display: grid; gap: 28px; width: 100%; padding: 16px 0; }
+.lists-gray > :nth-child(odd) { width: 70%; }
+.lists-gray > :nth-child(3n) { width: 55%; }
+.lists-empty { display: grid; justify-items: center; gap: 12px; width: 100%; padding: 40px 16px; text-align: center; }
+.lists-lead { font-weight: 600; }
+.lists-empty pre { max-width: 100%; margin: 0; padding: 12px 16px; overflow: auto; border-radius: 8px; background: var(--sunk); text-align: left; }
+
+/* PHONE. A row is a card with two lines: sign and name, then state, namespace and age. */
+@media (max-width: 799px) {
+  .lists-chips { flex-wrap: nowrap; max-width: 100%; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+  .lists-top { gap: 4px 16px; }
+  .lists-chip { flex: none; height: 44px; }
+  .lists-chips:has(:focus-visible) { padding-block: 6px; }
+  .lists-box thead { display: none; }
+  .lists-box table, .lists-box tbody { display: block; }
+  .lists-box tbody tr { display: grid; grid-template: "icon name age" 24px "icon more ns" 20px / 32px minmax(0, 1fr) auto; column-gap: 8px; align-content: center; height: 60px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+  .lists-box tbody tr:last-child { border-bottom: 0; }
+  .lists-box tbody tr:hover { background: var(--sunk); }
+  .lists-box tbody tr[data-chosen] { background: var(--sunk); box-shadow: inset 3px 0 var(--accent); }
+  .lists .lists-box tbody tr td { width: auto; height: auto; padding: 0; border: 0; background: none; box-shadow: none; }
+  .lists-box tbody td { display: none; }
+  .lists-state .muted { display: inline; }
+  .lists-box tbody td:is(.lists-icon, .lists-name, .lists-age, .lists-state, .lists-pods, .lists-message) { display: block; }
+  .lists:not([data-ns]) tbody td.lists-ns { display: block; grid-area: ns; max-width: 140px; color: var(--muted); text-align: right; }
+  .lists-box td.lists-icon { grid-area: icon; align-self: center; }
+  .lists-box td.lists-name { grid-area: name; }
+  .lists-box td.lists-age { display: block; grid-area: age; justify-self: end; color: var(--muted); }
+  .lists-box td:is(.lists-state, .lists-message, .lists-pods) { grid-area: more; }
+  .lists-services tbody tr { grid-template-columns: 0 minmax(0, 1fr) auto; column-gap: 0; }
+  .lists-box .lists-open .lists-prefix { display: none; }
+  .lists-box td > .lists-said { -webkit-line-clamp: 1; margin: 0; }
+}

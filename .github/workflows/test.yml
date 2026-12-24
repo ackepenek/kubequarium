@@ -1,0 +1,28 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run app
+      - run: go vet .
+      - run: npm test
+      - name: Demo in headless Chrome
+        run: |
+          mkdir -p "$RUNNER_TEMP/pictures"
+          node test/browser.mjs "$RUNNER_TEMP/pictures"

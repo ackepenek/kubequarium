@@ -1,0 +1,102 @@
+/* The look of figure.js, kind-icons.js and scene-art.js. Colours are tokens of base.css. */
+
+/* TONES: the drawing takes its state colour from --c */
+.t-fine { --c: var(--fine); }
+.t-wait { --c: var(--wait); }
+.t-warn { --c: var(--warn); }
+.t-bad { --c: var(--bad); }
+.t-calm { --c: var(--calm); }
+
+/* POD BOX. An ink line always stands between wood and state colour: never remove it. */
+.fig { display: block; flex: none; overflow: visible; }
+.fig .wd { fill: var(--wood); stroke: var(--edge); stroke-width: 2.4; stroke-linejoin: round; }
+.fig .me { fill: var(--metal); stroke: var(--fig); stroke-width: .7; }
+.fig .fr { fill: var(--c); stroke: var(--fig); stroke-width: 1.5; stroke-linejoin: round; }
+.fig .gr { fill: none; stroke: var(--fig); stroke-width: 1.2; stroke-linecap: round; opacity: .45; }
+.fig .hi { fill: none; stroke: var(--light); stroke-width: 1.1; stroke-linecap: round; }
+.fig .nail { fill: var(--fig); opacity: .7; }
+.fig .ln { fill: none; stroke: var(--fig); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.fig .fc { fill: var(--fig); }
+.fig .shine { fill: #fff; }
+.fig .cheek { fill: var(--bad); opacity: .45; }
+.fig .cable { fill: none; stroke: var(--grain); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.fig .sg { fill: none; stroke: var(--fig); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.fig .bg { fill: var(--surface); stroke: var(--rim); stroke-width: 1.3; }
+.fig .badge .sg { stroke: var(--ink); }
+.fig .gh { fill: var(--surface); stroke: var(--bad-t); stroke-width: 2.5; stroke-dasharray: 5 4; }
+.fig.mini .wd { stroke: var(--edge-small); stroke-width: 1.3; }
+.fig.mini .fr { stroke-width: .7; }
+.fig.mini .ln, .fig.mini .cable { stroke-width: 1.3; }
+.fig.mini .burst { stroke: var(--bad-t); stroke-width: 1.4; }
+.fig.mini .gh { stroke-width: 1.5; stroke-dasharray: 3 2; }
+.fig.mini.ghost .sg { stroke: var(--bad-t); }
+.fig .all, .fig .mv, .fig .ey, .fig .si, .wheel .turn { transform-box: view-box; }
+
+/* QUIET BOX: ready, finished and starting. Strong colours are only for problems. */
+.fig.quiet { --c: var(--q-fine); }
+.fig.quiet.t-calm { --c: var(--q-calm); }
+.fig.quiet.t-wait { --c: var(--q-wait); }
+.fig.quiet .wd { fill: var(--q-wood); stroke: var(--q-edge); stroke-width: 2; }
+.fig.quiet .fr { stroke: var(--q-edge); stroke-width: 1.2; }
+.fig.quiet .fc { fill: var(--q-face); }
+.fig.quiet :is(.ln, .sg, .gr) { stroke: var(--q-face); }
+.fig.quiet .cheek { opacity: .3; }
+.fig.quiet .me { stroke: var(--q-edge); opacity: .7; }
+.fig.quiet .nail { fill: var(--q-edge); }
+.fig.quiet .shine { display: none; }
+.fig.quiet.mini .wd { stroke-width: 1.1; }
+.fig.quiet.mini .fr { stroke-width: .6; }
+
+.warning { display: block; flex: none; fill: var(--warn); stroke: var(--fig); stroke-width: .9; }
+.warning path { stroke-width: 1.7; stroke-linecap: round; }
+
+/* WHEEL */
+.wheel { display: block; flex: none; overflow: visible; }
+.wheel .o { fill: none; stroke: var(--ink); stroke-linecap: round; }
+.wheel .w { fill: none; stroke: var(--wood); stroke-linecap: round; }
+.wheel .hub { fill: var(--c); stroke: var(--fig); stroke-width: 2.2; }
+.wheel.mini .hub { stroke-width: .9; }
+.wheel .fc { fill: var(--fig); }
+.wheel .ln { fill: none; stroke: var(--fig); stroke-width: 1.5; stroke-linecap: round; }
+
+/* KIND ICONS */
+.kind { display: block; flex: none; }
+.kind .ring { fill: var(--wood); stroke: var(--edge); stroke-width: 2; }
+.kind .disc { fill: var(--plank); stroke: var(--edge); stroke-width: 1.5; }
+.kind .board { fill: none; stroke: var(--grain); stroke-width: 1; opacity: .45; }
+.kind .bolt { fill: var(--edge); }
+.kind .s { fill: var(--cream); stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.kind .s .a { fill: var(--plank); }
+.kind .s .b { fill: var(--wood); }
+.kind .s .no { fill: none; }
+.kind .s .solid { fill: var(--ink); stroke: none; }
+.kind .s .dash { fill: none; stroke-dasharray: 4.6 2.6; }
+.kind .s .thick { fill: none; stroke-width: 6.4; stroke-linecap: butt; }
+.kind .s .thin { fill: none; stroke: var(--cream); stroke-width: 2.8; stroke-linecap: butt; }
+.kind.mini .s { stroke-width: 1.5; }
+.kind.mini .s .thick { stroke-width: 5; }
+.kind.mini .s .thin { stroke: var(--wood); stroke-width: 2; }
+
+/* HARBOUR. Only the look and the fixed heights. Where things stand is in scene.css. */
+.hull { display: block; height: 30px; overflow: visible; }
+.hull path { vector-effect: non-scaling-stroke; }
+.hull .side { fill: var(--wood); stroke: var(--edge); stroke-width: 2.2; stroke-linejoin: round; }
+.hull .paint { fill: var(--c); stroke: var(--fig); stroke-width: 1.2; }
+.hull .gr { fill: none; stroke: var(--fig); opacity: .4; }
+.cabin { display: block; }
+.cabin path { fill: var(--wood); stroke: var(--edge); stroke-width: 2.2; stroke-linejoin: round; }
+.cabin .win { fill: var(--cream); stroke-width: 1.6; }
+.crane { display: block; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.crane .o { stroke: var(--edge); stroke-width: 5.6; }
+.crane .w { stroke: var(--wood); stroke-width: 2.2; }
+.crane .rope { stroke: var(--grain); stroke-width: 1.8; }
+.crane .load { transform-box: view-box; }
+.crane .crate { fill: var(--wood); stroke: var(--edge); stroke-width: 2; }
+.crane .cab { fill: var(--plank); stroke: var(--edge); stroke-width: 2; }
+.wave { display: block; height: 24px; fill: var(--wave); }
+.water { background: var(--water); }
+.boat { display: block; flex: none; }
+.boat .side { fill: var(--wood); stroke: var(--edge); stroke-width: 2.2; stroke-linejoin: round; }
+.boat .paint { fill: var(--c); stroke: var(--fig); stroke-width: 1.5; stroke-linejoin: round; }
+.boat .win { fill: var(--cream); stroke: var(--edge); stroke-width: 1.6; }
+.shelf-line { height: 4px; background: var(--plank-line); }
