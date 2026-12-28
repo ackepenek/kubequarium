@@ -2,12 +2,13 @@
 // and it answers actions like a real cluster: late, and with a code when the object is called "fail-CODE".
 
 const DAY = 86400;
+export const USAGE_MS = 5000; // the real one comes every 15 s
 const APP = 'app';
 
 // Complete objects of the contract (9.4). `changes` wins over the defaults.
 export const makeContainer = (changes = {}) => ({
   name: APP, image: 'registry.example/app:1.4.0', init: false, ready: true, restartPolicy: '', state: 'running', reason: '', message: '',
-  startedAt: null, exitCode: null, restarts: 0, memLimitMi: 256, lastExitCode: null, lastReason: '', lastFinishedAt: null, ...changes,
+  startedAt: null, exitCode: null, restarts: 0, memLimitMi: 256, memRequestMi: 128, cpuLimitM: 500, cpuRequestM: 100, lastExitCode: null, lastReason: '', lastFinishedAt: null, ...changes,
 });
 
 export function makePod(ns, name, changes = {}) {
@@ -38,6 +39,24 @@ export const makeNode = (name, changes = {}) => ({
 const makeEvent = (kind, ns, name, reason, message, changes = {}) => ({
   id: `${ns || 'default'}/${name}.${reason}`, warning: true, reason, message, count: 1, time: null, ns, kind, name, ...changes,
 });
+
+// What Metrics Server would say. Each container has its own height and moves a little. full(pod): the share of the memory limit, or undefined.
+export function makeUsage(pods, nodes, now, full = () => undefined) {
+  const usage = { pods: {}, nodes: {}, error: null };
+  pods.forEach((pod, i) => {
+    const running = pod.containers.filter((c) => c.state === 'running');
+    if (!running.length) return;
+    usage.pods[pod.id] = Object.fromEntries(running.map((c) => {
+      const wave = Math.sin(now / 20_000 + i), share = full(pod) ?? .25 + (i * 7 % 10) * .05 + wave * .06;
+      return [c.name, { cpuM: Math.round((c.cpuLimitM || 500) * (.2 + (i * 3 % 10) * .05 + wave * .1)), memMi: Math.round((c.memLimitMi || 256) * share) }];
+    }));
+  });
+  nodes.filter((node) => node.ready).forEach((node, i) => {
+    const share = [.35, .72, .5, .93][i % 4] + Math.sin(now / 20_000 + i) * .02;
+    usage.nodes[node.name] = { cpuM: Math.round(node.cpu * 1000 * share * .6), memMi: Math.round(node.memoryMi * share) };
+  });
+  return usage;
+}
 
 // What a pod looks like in each state. ago(seconds) gives a time.
 const LOOKS = {
@@ -235,6 +254,12 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
     add(makeEvent('Node', '', 'node-c', 'NodeNotReady', 'Node node-c status is now: NodeNotReady', { time: ago(400) }));
   }
 
+  const measure = () => makeUsage([...pods.values()].filter((pod) => !onlyNs || pod.ns === onlyNs), [...nodes.values()], now(), (pod) => (pod.owner === 'migrate' ? .94 : undefined));
+  function measureAgain() {
+    if (state === 'live') emit({ kind: 'usage', type: 'SET', object: measure() });
+    wait(USAGE_MS, measureAgain);
+  }
+
   // Everything again, as after each connection.
   function sendAll(fn) {
     const send = (kind, type, rest) => fn({ kind, type, ...rest });
@@ -261,6 +286,7 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
       send('workload', 'SYNCED', { source });
     }
     all('pod', [...pods.values()].filter(mine), state === 'namespace' && !onlyNs && FORBIDDEN('pods'));
+    send('usage', 'SET', { object: partly ? { pods: {}, nodes: {}, error: { code: 'missing', text: 'the server could not find the requested resource' } } : measure() });
     if (state === 'stale') wait(300, () => send('cluster', 'ERROR', { object: NO_ANSWER }));
     if (state === 'login') wait(300, () => send('cluster', 'ERROR', { object: { code: 'unauthorized', text: 'getting credentials: exec: executable login-helper failed with exit code 1' } }));
     if (state === 'down') wait(300, () => fn({ kind: 'link', type: 'DOWN' }));
@@ -370,11 +396,14 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
   };
 
   fill();
+  let measuring = false;
   return {
     name, demo: false, writable, ns: onlyNs,
     subscribe(fn) {
       listeners.add(fn);
       wait(0, () => { if (listeners.has(fn)) sendAll(fn); });
+      if (!measuring) wait(USAGE_MS, measureAgain);
+      measuring = true;
       return () => listeners.delete(fn);
     },
     logs,

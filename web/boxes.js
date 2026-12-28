@@ -3,6 +3,7 @@ import { crane, wave } from './scene-art.js';
 import { createStage, dangle, glide, motionState, onMotion } from './motion.js';
 import { isProblem, podState, stateText } from './state.js';
 import { count, draw, el, stateLabel } from './ui.js';
+import { cpuText, fullest, memOfLimit, memText, NEAR, totalOf } from './usage.js';
 
 const TIP_MS = 300;
 const NEW_MS = 2000; // how long a new box has a ring when nothing may move
@@ -76,9 +77,18 @@ export function createBoxes(root, ctx) {
     return box;
   }
 
+  // Steps of 10 percent, so that few boxes change at once.
+  function fillUp(box, share) {
+    const full = Math.min(10, Math.round(share * 10)) / 10, near = share >= NEAR;
+    if (box.full !== full) box.slot.style.setProperty('--full', full);
+    if (box.near !== near) box.slot.toggleAttribute('data-near', near);
+    Object.assign(box, { full, near });
+  }
+
   function describe(box, pod, now) {
     box.pod = pod;
-    const name = `${pod.name}, ${stateText(pod, now, store)}`;
+    fillUp(box, fullest(pod, store)?.share ?? 0);
+    const name = `${pod.name}, ${stateText(pod, now, store)}${box.near ? ', close to its memory limit' : ''}`;
     if (box.slot.getAttribute('aria-label') !== name) box.slot.setAttribute('aria-label', name);
     mark(box.slot, isSelected(pod));
     if (tip?.slot === box.slot) showTip(box.slot);
@@ -163,10 +173,12 @@ export function createBoxes(root, ctx) {
 
   const boxAt = ({ target }) => target.closest?.('.boxes-pod:not([aria-hidden])');
   function showTip(slot) {
-    const { pod } = owners.get(slot).box;
+    const { pod, near } = owners.get(slot).box, most = fullest(pod, store), total = totalOf(pod, store);
     const content = [
       el('strong', null, pod.name), stateLabel(pod, store, ctx.now()),
       pod.restarts > 0 && el('span', { class: 'muted' }, count(pod.restarts, 'restart')),
+      total && el('span', { class: near ? 'tone-warn' : 'muted' }, `Memory ${most ? memOfLimit(most) : memText(total.memMi)}`),
+      total && el('span', { class: 'muted' }, cpuText(total.cpuM)),
       el('span', { class: 'muted' }, pod.node ? `on ${pod.node}` : 'on no node yet'),
     ].filter(Boolean);
     if (!tip) root.append((tip = { box: el('div', { class: 'boxes-tip small', id: 'boxes-tip', role: 'tooltip' }) }).box);

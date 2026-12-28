@@ -6,6 +6,7 @@ import { figure, warningSign } from './figure.js';
 import { kindIcon } from './kind-icons.js';
 import { isProblem, podsOf, podsOfService, podState, rawReason, STATES, stateText, workloadOf, worst } from './state.js';
 import { age, count, draw, el, kindLabel, longName, stateLabel } from './ui.js';
+import { cores, isNear, memText, totalOf } from './usage.js';
 
 const TONES = Object.keys(STATES);
 const stateRank = (state) => (state ? ['bad', 'warn', 'wait', 'fine', 'calm'].indexOf(STATES[state].tone) * 100 + TONES.indexOf(state) : 999);
@@ -107,6 +108,15 @@ export const LISTS = {
       NAMESPACE, // only on a phone: else it stands before the name
       { key: 'state', title: 'State', value: (o, env) => stateRank(podStateOf(o, env)), text: (o, { store, now }) => `${stateText(o, now, store)} ${rawReason(o, now)}`, cell: (o, { store, now }) => stateLabel(o, store, now) },
       { key: 'restarts', title: 'Restarts', value: (o) => o.restarts, number: true },
+      { key: 'cpu', title: 'CPU', number: true, value: (o, { store }) => totalOf(o, store)?.cpuM ?? -1, text: (o, { store }) => { const total = totalOf(o, store); return total ? cores(total.cpuM).replace('under ', '< ') : ''; } },
+      {
+        key: 'memory', title: 'Memory', number: true, value: (o, { store }) => totalOf(o, store)?.memMi ?? -1,
+        text: (o, { store }) => { const total = totalOf(o, store); return total ? `${memText(total.memMi)}${isNear(o, store) ? ' near' : ''}` : ''; },
+        cell: (o, { store }) => {
+          const total = totalOf(o, store), near = isNear(o, store);
+          return total && el('span', { class: near && 'tone-warn' }, memText(total.memMi), near && bang('Close to its memory limit'));
+        },
+      },
       {
         key: 'workload', title: 'Workload', value: (o, { store }) => podWorkload(o, store).text,
         cell: (o, { store }) => { const own = podWorkload(o, store); return own.kind === 'Pod' ? muted(own.text) : rowLink(own.kind, own, longName(own.name)); },

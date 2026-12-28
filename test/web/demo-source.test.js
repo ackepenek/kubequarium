@@ -12,7 +12,7 @@ function open() {
   const timers = new Map();
   const later = (fn, ms) => { timers.set(++serial, { fn, at: time + ms }); return serial; };
   const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const objects = { namespace: new Map(), node: new Map(), service: new Map(), event: new Map(), workload: new Map(), pod: new Map() };
+  const objects = { namespace: new Map(), node: new Map(), service: new Map(), event: new Map(), workload: new Map(), pod: new Map(), usage: new Map() };
   const messages = [];
   const source = createDemoSource({ later, random, now: () => time });
   const stop = source.subscribe((message) => {

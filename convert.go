@@ -163,6 +163,7 @@ func containerStatus(p *corev1.Pod, name string) corev1.ContainerStatus {
 func toContainer(c corev1.Container, init bool, s corev1.ContainerStatus) apiContainer {
 	v := apiContainer{
 		Name: c.Name, Image: c.Image, Init: init, Ready: s.Ready, State: "waiting", Restarts: s.RestartCount, MemLimitMi: memLimit(c),
+		MemRequestMi: c.Resources.Requests.Memory().Value() / (1 << 20), CPULimitM: c.Resources.Limits.Cpu().MilliValue(), CPURequestM: c.Resources.Requests.Cpu().MilliValue(),
 	}
 	if c.RestartPolicy != nil {
 		v.RestartPolicy = string(*c.RestartPolicy)

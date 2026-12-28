@@ -22,7 +22,7 @@ function phaseOf(kinds, down) {
 
 export function createStore() {
   const listeners = new Set(), changed = new Set();
-  const store = { version: 0, status: null, apply, clear, on };
+  const store = { version: 0, status: null, usage: null, apply, clear, on }; // usage comes from Metrics Server. It is extra, so it has no part in the status
   for (const name of Object.values(MAPS)) store[name] = new Map();
   let seen, down; // seen: entry -> ids since the last link UP, until SYNCED
   let flushTimer = null, checkTimer = null, lastFlush = 0;
@@ -96,7 +96,8 @@ export function createStore() {
   }
 
   function apply({ kind, type, object, source }) {
-    if (type === 'SET') set(kind, object);
+    if (kind === 'usage') { store.usage = object; touch('usage'); }
+    else if (type === 'SET') set(kind, object);
     else if (type === 'DELETED') remove(kind, object.id);
     else if (type === 'SYNCED') synced(kind, source);
     else {
@@ -115,8 +116,9 @@ export function createStore() {
   function clear() {
     clearTimeout(checkTimer);
     for (const name of Object.values(MAPS)) store[name].clear();
+    store.usage = null;
     reset();
-    touch(...Object.keys(MAPS), 'status');
+    touch(...Object.keys(MAPS), 'usage', 'status');
     flush();
   }
 

@@ -4,6 +4,7 @@ import { icon } from './icons.js';
 import { LISTS, longKindLabel, sortObjects } from './lists-columns.js';
 import { matches } from './state.js';
 import { dataTime, patchChildren } from './patch.js';
+import { usageProblem } from './usage.js';
 
 const STEP = 500; // rows
 const TICK_MS = 5000; // for the ages
@@ -59,6 +60,7 @@ export function mount(root, ctx, view) {
     fresh = !settled;
 
     frame.toggleAttribute('data-ns', Boolean(route.ns));
+    frame.toggleAttribute('data-usage', Boolean(store.usage && !store.usage.error));
     drawRows(order.slice(0, limit), map, env);
     waiting.hidden = !late;
     waiting.textContent = `${late} new ${late === 1 ? 'row' : 'rows'}`;
@@ -134,6 +136,8 @@ export function mount(root, ctx, view) {
       return [el('button', { class: 'button', 'data-key': 'more', onclick: () => { limit += STEP; update(); } }, `Show ${Math.min(STEP, order.length - limit)} more`),
         el('span', { class: 'muted number', 'data-key': 'of' }, `${limit} of ${order.length} ${noun}`)];
     }
+    const why = view === 'pods' && settled && usageProblem(store);
+    if (order.length && why) return [el('p', { class: 'muted small', 'data-key': 'usage' }, why)];
     if (order.length) return [!settled && el('p', { class: 'muted', 'data-key': 'reading' }, 'Reading...')];
     if (error) return [forbidden(error)];
     if (!settled) return [el('div', { class: 'lists-gray', 'data-key': 'gray', 'aria-label': 'Reading', role: 'img' }, Array.from({ length: 6 }, () => el('div', { class: 'gray-row' })))];

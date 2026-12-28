@@ -1,7 +1,7 @@
 // The overview of design-v2: a list of what needs help, one shelf for each namespace, and single lines for system and nodes.
 // A workload is in the list or on a shelf, never in both.
 import { explain } from './explain.js';
-import { tell, tellNode } from './guide.js';
+import { tell, tellNear, tellNode } from './guide.js';
 import { appear, glide } from './motion.js';
 import { NO_NODES, nodesText, podCount } from './nodes.js';
 import { arrange, choose, createBoxes, createNews, createRow, createWaiting, focusFirstBox, isOtherPick, keyOf, nothingMatches, putInOrder, setText, showMessage } from './boxes.js';
@@ -9,6 +9,7 @@ import { boat } from './scene-art.js';
 import { gull, scene } from './story-art.js';
 import { isOld, isProblem, matches, nodeState, podsOf, podState, STATES, stateText, workloadOf, worst } from './state.js';
 import { count, draw, el, longName } from './ui.js';
+import { fullest, isNear } from './usage.js';
 
 const SIZE = 42; // px, for all figures of this view
 const MOST_ON_SHELF = 4, NEWEST_FINISHED = 3;
@@ -331,6 +332,9 @@ export function mount(root, ctx) {
     return { story: tellNode(node, { tone, text }), id: `Node//${node.name}`, name: node.name, where: 'Node', sel: { kind: 'node', ns: '', name: node.name }, rank: tone === 'bad' ? 0 : .5, tone, text, why: tone === 'bad' ? 'The node does not answer' : '', number: '', state: null, restarts: 0 };
   };
 
+  // No problem yet, so it is not in the list. Only the gull tells it, after the problems.
+  const nearEntry = (pod) => ({ id: `near/${pod.id}`, sel: { kind: 'pod', ns: pod.ns, name: pod.name }, story: tellNear(workloadOf(pod, store).name, fullest(pod, store)) });
+
   function updateLines(models, open, lostNodes) {
     const cards = models.filter((model) => model.system).flatMap((model) => model.cards), bad = cards.filter((card) => troubled.has(card.id)).length;
     system.hidden = !cards.length || Boolean(route.ns || route.q);
@@ -371,7 +375,7 @@ export function mount(root, ctx) {
     const changes = help.update(many && !all ? entries.slice(0, FIRST_ROWS) : entries, live);
     help.root.hidden = !entries.length;
     guide.root.hidden = reading || !shown.length;
-    guide.update(entries);
+    guide.update([...entries, ...shown.filter((pod) => !isProblem(stateOf(pod)) && isNear(pod, store)).map(nearEntry)]);
     showAll.hidden = !many;
     setText(showAll, all ? 'Show less' : `Show all ${entries.length}`);
 
@@ -408,7 +412,7 @@ export function mount(root, ctx) {
   }
 
   const offStore = store.on((changed) => {
-    if (['pod', 'workload', 'node', 'status'].some((kind) => changed.has(kind))) update(isNews());
+    if (['pod', 'workload', 'node', 'usage', 'status'].some((kind) => changed.has(kind))) update(isNews());
   });
   const offNav = nav.on((next) => {
     const other = isOtherPick(next, route);

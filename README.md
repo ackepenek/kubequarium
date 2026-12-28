@@ -36,10 +36,13 @@ Open the address that the program prints and choose a cluster.
 | Name on a shelf | Workload: Deployment, StatefulSet, DaemonSet, Job or CronJob |
 | Shelf | Namespace. A workload with a problem is in the list above instead |
 | Gull with a blue cap | The guide: it shows what happened as a cartoon, and what to do next |
-| Ship | Node, with its pods on board |
+| Ship | Node, with its pods on board. The more CPU or memory is used, the deeper it lies in the water |
+| Level in a box | Memory, up to the limit of the pod. A yellow box that sweats is over 90 % |
 | Wheel | The connection. It turns while the cluster is read |
 
 Yellow and red need you. Green, blue and gray do not. The button `?` shows all states.
+
+CPU and memory need [Metrics Server](https://github.com/kubernetes-sigs/metrics-server) in the cluster. Without it everything else works.
 
 ## Keyboard
 
@@ -56,7 +59,7 @@ Yellow and red need you. Green, blue and gray do not. The button `?` shows all s
 ## What it does with your cluster
 
 - It contacts a cluster only after you choose it on the page. If your kubeconfig uses a login program, that program runs then.
-- It reads only pods, pod logs, nodes, namespaces, services, events, Deployments, StatefulSets, DaemonSets, Jobs and CronJobs. `kube.go` has the list and blocks everything else, also Secrets and ConfigMaps.
+- It reads only pods, pod logs, nodes, namespaces, services, events, Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, and the CPU and memory of pods and nodes. `kube.go` has the list and blocks everything else, also Secrets and ConfigMaps.
 - It listens on 127.0.0.1 only. Reading needs no password, so other users of the same computer can open it too.
 - The page gets short summaries. The address of the API server, tokens, annotations and the environment variables of pods stay out of it. Logs and messages from Kubernetes are shown as they are.
 
@@ -83,7 +86,7 @@ Then open `dist/index.html` in a browser. It is one file and needs no server. Th
 The parts of the page, with fixed data (they can run at the same time):
 
     node build.mjs --bench --out OUTPUT
-    node test/web/foundation.browser.mjs OUTPUT    # also: actions, details, scene
+    node test/web/foundation.browser.mjs OUTPUT    # also: actions, details, scene, usage
 
 Live test with a local [kind](https://kind.sigs.k8s.io) cluster. It only reads:
 

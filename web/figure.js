@@ -73,7 +73,12 @@ const BULGE = {
 };
 const crate = (part, detailed) => part.wood + (detailed ? part.metal : '') + (detailed ? part.front : part.front.replace(/<path class="gr"[^>]*>/, '')) + part.nails + (detailed ? part.light : '');
 
-const GHOST = '<rect class="gh" x="6" y="14" width="36" height="26" rx="3.5"/>';
+// How full the memory is, for boxes whose program runs. The slot says how much with --full, and data-near shows the sweat.
+const FILLS = ['ready', 'warming', 'notready'];
+const LEVEL = '<rect class="lv" x="11.4" y="17.7" width="25.2" height="18.6"/>', SMALL_LEVEL = '<rect class="lv" x="4.3" y="6.8" width="11.4" height="9.4"/>';
+const SWEAT = '<g class="sw"><path d="M37 5q-4 5.4 0 7 4-1.6 0-7zM43.5 9q-3 4 0 5.3 3-1.3 0-5.3z"/></g>', SMALL_SWEAT = '<g class="sw"><path d="M16.5 0q-2.6 3.6 0 4.7 2.6-1.1 0-4.7z"/></g>';
+
+const GHOST ='<rect class="gh" x="6" y="14" width="36" height="26" rx="3.5"/>';
 const BURST = '<path class="cable burst" d="M12 10l-2-4M24 10V5M36 10l2-4"/>';
 const HOOK = '<path class="cable hook" d="M24-4v10L15 14M24 6l9 8"/>';
 const TURN = { lean: 'rotate(-7 24 40)', tip: 'rotate(-20 24 34) translate(1 -1)' };
@@ -99,10 +104,10 @@ export const badge = (sign, x, y, scale) => `<g transform="translate(${x} ${y}) 
 // The sign "!" alone, where a warning has no box.
 export const warningSign = () => `<svg class="warning" width="16" height="16" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5.5"/><path d="${SIGNS.bang}"/></svg>`;
 
-function smallBox({ pose, sign }) {
+function smallBox({ pose, sign }, fills) {
   const body = pose === 'ghost' ? SMALL_GHOST : pose === 'bulge' ? SMALL_BULGE + SMALL_BURST : SMALL_BOX;
   const face = sign ? `<g transform="translate(5.5 7) scale(.75)"><g class="si"><path class="sg" d="${SMALL_SIGNS[sign]}"/></g></g>` : SMALL_FACE;
-  return `<g class="mv">${pose === 'hang' ? SMALL_HOOK : ''}<g transform="${SMALL_TURN[pose] || ''}">${body}${face}</g></g>`;
+  return `<g class="mv">${pose === 'hang' ? SMALL_HOOK : ''}<g transform="${SMALL_TURN[pose] || ''}">${body}${fills ? SMALL_LEVEL : ''}${face}</g></g>${fills ? SMALL_SWEAT : ''}`;
 }
 
 function largeBox({ pose, eyes, mouth, sign }, state, size) {
@@ -111,14 +116,15 @@ function largeBox({ pose, eyes, mouth, sign }, state, size) {
   const cheeks = state === 'ready' || state === 'done' ? CHEEKS : '';
   const needsSign = detailed || !eyes; // smaller boxes stand next to words, but one without a face would look broken
   const corner = !sign || !needsSign ? '' : size < 40 ? badge(sign, 28, 28, 1.6) : badge(sign, 31, 31, 1.35);
-  return `<g class="mv">${pose === 'hang' ? HOOK : ''}<g transform="${TURN[pose] || ''}">${body}<g class="fc">${cheeks}<g class="ey">${EYES[eyes]}</g>${MOUTHS[mouth]}</g></g></g>${corner}`;
+  const fills = FILLS.includes(state);
+  return `<g class="mv">${pose === 'hang' ? HOOK : ''}<g transform="${TURN[pose] || ''}">${body}${fills ? LEVEL : ''}<g class="fc">${cheeks}<g class="ey">${EYES[eyes]}</g>${MOUTHS[mouth]}</g></g></g>${fills ? SWEAT : ''}${corner}`;
 }
 
 // Returns SVG text. It is hidden from screen readers: the caller adds the name of the state.
 export function figure(state, size) {
   const small = size <= SMALL, look = LOOKS[state], grid = small ? 20 : 48, { tone } = STATES[state];
   const quiet = tone !== 'warn' && tone !== 'bad'; // strong colours are only for problems
-  return `<svg class="fig${small ? ' mini' : ''}${quiet ? ' quiet' : ''} t-${tone}${look.pose === 'ghost' ? ' ghost' : ''}" width="${size}" height="${size}" viewBox="0 0 ${grid} ${grid}" aria-hidden="true"><g class="all">${small ? smallBox(look) : largeBox(look, state, size)}</g></svg>`;
+  return `<svg class="fig${small ? ' mini' : ''}${quiet ? ' quiet' : ''} t-${tone}${look.pose === 'ghost' ? ' ghost' : ''}" width="${size}" height="${size}" viewBox="0 0 ${grid} ${grid}" aria-hidden="true"><g class="all">${small ? smallBox(look, FILLS.includes(state)) : largeBox(look, state, size)}</g></svg>`;
 }
 
 // The icon of the browser tab, as a data: address. It is outside the page, so it takes its colours along.
@@ -126,6 +132,7 @@ export function pageIcon() {
   const holder = document.createElement('div');
   holder.innerHTML = figure('ready', 20);
   document.body.append(holder);
+  holder.querySelectorAll('.lv, .sw').forEach((part) => part.remove()); // hidden only by figure.css
   for (const shape of holder.querySelectorAll('path,rect,circle')) {
     const { fill, stroke, strokeWidth, strokeLinecap } = getComputedStyle(shape);
     shape.setAttribute('style', `fill:${fill};stroke:${stroke};stroke-width:${strokeWidth};stroke-linecap:${strokeLinecap}`);

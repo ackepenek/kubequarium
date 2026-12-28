@@ -739,7 +739,9 @@ Writing, in a **separate** ClusterRole `kubequarium-write`, and a separate trans
 
 New fields in the browser: pod uid, labels, IP, creation time, conditions, and the containers with state. Workload selector, conditions, images, generations. Service address, ports, selector. Node version, capacity, conditions. The paths of the kubeconfig files, but never their content. **Never:** environment values, commands and arguments, annotations (they can hold a full copy of the object with its environment), volumes, Secrets. ConfigMap and Secret names may appear in Kubernetes messages. README must say "API server address" instead of "Addresses", because pod and service addresses are shown now.
 
-Not read on purpose: ReplicaSets, EndpointSlices, autoscalers, metrics. "Pods of a service" is a match of labels, and the UI says "match", not "endpoints".
+CPU and memory come from Metrics Server (`metrics.k8s.io`), every 15 s, because it has no watch. They are extra: without them the status of the connection stays the same, the boxes stay empty, and the page says why. A box fills in steps of 10 percent of the memory limit of its fullest container. From 90 percent it is yellow and sweats, but it is not in the list of problems: only the gull tells it. A ship lies deeper with the larger share of CPU and memory.
+
+Not read on purpose: ReplicaSets, EndpointSlices, autoscalers. "Pods of a service" is a match of labels, and the UI says "match", not "endpoints".
 
 ### 8.4 Limits and safety
 

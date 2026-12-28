@@ -15,6 +15,7 @@
 .st-lens { fill: var(--light); stroke: var(--edge); stroke-width: 3.4; }
 .st-cloud { fill: var(--pick); stroke: var(--line-strong); stroke-width: 1.6; opacity: .88; }
 .st-pale { opacity: .55; }
+.st-near { --full: .9; }
 
 .gull { display: block; flex: none; overflow: visible; }
 .gull :is(.gull-body, .gull-tail, .gull-wing) { stroke: var(--edge); stroke-width: 2.4; stroke-linejoin: round; }

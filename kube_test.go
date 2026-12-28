@@ -152,6 +152,9 @@ func events(t *testing.T, k *kube, path string, enough func(line string) bool) [
 		if !ok {
 			continue
 		}
+		if strings.HasPrefix(line, `{"kind":"usage"`) { // it comes at any moment, see metrics_test.go
+			continue
+		}
 		lines = append(lines, line)
 		if enough(line) {
 			return lines
@@ -190,6 +193,11 @@ func TestReadOnly(t *testing.T) {
 		{"GET", "", "/apis/apps/v1/namespaces/shop/statefulsets/db", true},
 		{"GET", "", "/apis/batch/v1/jobs", true},
 		{"GET", "", "/apis/batch/v1/namespaces/shop/cronjobs", true},
+		{"GET", "", "/apis/metrics.k8s.io/v1beta1/pods", true},
+		{"GET", "", "/apis/metrics.k8s.io/v1beta1/namespaces/shop/pods", true},
+		{"GET", "", "/apis/metrics.k8s.io/v1beta1/nodes", true},
+		{"GET", "", "/apis/metrics.k8s.io/v1beta1/namespaces/shop/nodes", false},
+		{"GET", "", "/apis/metricsXk8s.io/v1beta1/pods", false},
 		{"GET", "/k8s/clusters/c-1", "/k8s/clusters/c-1/api/v1/pods", true},
 		{"GET", "/k8s/clusters/c-1", "/api/v1/pods", false},
 		{"GET", "/k8s/clusters/c-1", "/k8s/clusters/c-2/api/v1/pods", false},
@@ -429,6 +437,7 @@ func TestNamespaceFlagLimitsReading(t *testing.T) {
 	for _, r := range api.seen() {
 		if !strings.HasPrefix(r.path, "/api/v1/namespaces/shop/") && !strings.HasPrefix(r.path, "/apis/apps/v1/namespaces/shop/") &&
 			!strings.HasPrefix(r.path, "/apis/batch/v1/namespaces/shop/") && r.path != "/api/v1/nodes" &&
+			r.path != metricsAPI+"namespaces/shop/pods" && r.path != metricsAPI+"nodes" &&
 			!(r.path == "/api/v1/namespaces" && strings.Contains(r.query, "metadata.name%3Dshop")) {
 			t.Errorf("read outside of the namespace: %v", r)
 		}
@@ -608,6 +617,9 @@ func TestClusterFile(t *testing.T) {
 			root := "/api/v1/"
 			if rule.APIGroups[0] != "" {
 				root = "/apis/" + rule.APIGroups[0] + "/v1/"
+			}
+			if rule.APIGroups[0] == "metrics.k8s.io" {
+				root = metricsAPI
 			}
 			for _, resource := range rule.Resources {
 				path := root + resource

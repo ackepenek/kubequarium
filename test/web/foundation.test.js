@@ -164,7 +164,7 @@ test('listeners hear at most every 100 ms, and clear() at once', (t) => {
   store.apply(set('node', makeNode('n')));
   calls.length = 0;
   store.clear();
-  assert.deepEqual(calls, ['event,namespace,node,pod,service,status,workload']);
+  assert.deepEqual(calls, ['event,namespace,node,pod,service,status,usage,workload']);
   assert.equal(store.pods.size + store.nodes.size, 0);
   mock.timers.tick(500);
   assert.equal(calls.length, 1);

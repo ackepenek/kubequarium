@@ -2,6 +2,7 @@
 // Like explain.js it says only what Kubernetes told us.
 import { explain, factsOf } from './explain.js';
 import { workloadOf } from './state.js';
+import { memOfLimit } from './usage.js';
 
 const often = ({ restarts }) => (restarts ? ` It happened ${restarts === 1 ? 'once' : `${restarts} times`}.` : '');
 const isMissing = ({ message }) => !message || /not found|non-existent/i.test(message);
@@ -30,7 +31,17 @@ export function tell(name, pod, state, store, now) {
   return { scene: state === 'crash' && facts.exitCode === 0 ? 'stops' : state, title: `${name} ${title}`, text };
 }
 
-export const tellNode = ({ name }, { tone, text }) => (tone === 'bad'
+// Before it breaks. most: see fullest() in usage.js.
+export const tellNear = (name, most) => ({
+  scene: 'near', title: `${name} is almost full`, text: `It uses ${memOfLimit(most)} of memory. At 100 % Kubernetes stops the program and starts it again.`,
+});
+export const nearMessage = (pod, most) => [
+  `The pod ${pod.name} in the namespace ${pod.ns} is close to its memory limit.`, '',
+  `- Container ${most.name}: ${memOfLimit(most)}`, '- At 100 % Kubernetes stops it (OOMKilled).', '',
+  'What to try:', '- Raise the memory limit, or find out why it needs so much.',
+].join('\n');
+
+export const tellNode =({ name }, { tone, text }) => (tone === 'bad'
   ? { scene: 'unknown', title: `The ship ${name} does not answer`, text: 'A ship is a computer (a node) that carries your boxes. Nobody knows how the boxes on it are doing.' }
   : { scene: 'ship', title: `The ship ${name} needs a look`, text: `A ship is a computer (a node) that carries your boxes. Kubernetes says about it: ${text}.` });
 

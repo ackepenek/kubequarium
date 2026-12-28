@@ -22,6 +22,7 @@ const SCENES = {
   crash: () => loop('crash'),
   stops: () => loop('done'),
   oom: () => `${GROUND}<path class="st-limit" d="M126 48h108v86h-108z"/>${[1, 2, 3].map((n) => move(`eat st-n${n}`, '<rect class="st-food" x="40" y="100" width="16" height="16" rx="3"/>')).join('')}${move('swell', box('warming', 180))}${move('burst', box('oom', 180))}`,
+  near: () => `${GROUND}<path class="st-limit" d="M126 48h108v86h-108z"/><g class="st-near" data-near>${move('breathe', box('ready', 180))}</g>`,
   image: () => `${GROUND}${[238, 276, 314].map((x) => `<g class="st-pale">${box('done', x + 12, 48)}</g>`).join('')}${box('image', 90)}<g transform="translate(262 100)">${move('search', '<circle class="st-lens" r="15"/><path class="st-arrow" d="M11 11l13 14"/>')}</g>${quest(146, 58)}`,
   config: () => `${GROUND}${move('look', box('config', 116))}<path class="st-limit" d="M206 84h36v46h-36z"/>${move('page', '<path class="st-paper" d="M206 84h26l10 10v36h-36z"/><path class="st-ink" d="M213 100h20M213 108h22M213 116h14"/>')}${quest(268, 78)}`,
   noroom: () => SEA + ship([228, 262, 296].map((x) => box('ready', x + 24, 48, 128) + box('ready', x + 24, 48, 100)).join('')) + move('noroom', box('noroom', 286, 56, 54) + hook(286, 14)),

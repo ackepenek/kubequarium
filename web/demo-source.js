@@ -1,6 +1,6 @@
 // A pretend cluster that heals itself like a real one: it makes missing pods again, replaces them step by step
 // after a restart, and stops there if the new ones do not work. Same API as live-source.js.
-import { makeContainer, makeNode, makePod, makeService, makeWorkload } from './fixtures.js';
+import { makeContainer, makeNode, makePod, makeService, makeUsage, makeWorkload, USAGE_MS } from './fixtures.js';
 
 const HOUR = 3600, DAY = 24 * HOUR;
 const CONTROLLED = ['Deployment', 'StatefulSet', 'DaemonSet'];
@@ -373,6 +373,14 @@ export function createDemoSource({ later = setTimeout, random = Math.random, now
     return () => { stopped = true; };
   }
 
+  // One box of "cart" is almost full, so that the gull has something to say about it.
+  const almostFull = (pod) => (pod.owner === 'cart' && podsFor(about.get(pod.id).workload)[0].id === pod.id ? .93 : undefined);
+  const measure = () => ({ kind: 'usage', type: 'SET', object: makeUsage([...pods.values()], [...nodes.values()], now(), almostFull) });
+  function measureAgain() {
+    emit(measure());
+    wait(USAGE_MS, measureAgain);
+  }
+
   function sendAll(fn) {
     fn({ kind: 'link', type: 'UP' });
     for (const [kind, map] of Object.entries(maps)) {
@@ -380,9 +388,11 @@ export function createDemoSource({ later = setTimeout, random = Math.random, now
       if (kind === 'workload') WORKLOAD_KINDS.forEach((source) => fn({ kind, type: 'SYNCED', source }));
       else fn({ kind, type: 'SYNCED' });
     }
+    fn(measure());
   }
 
   fill();
+  wait(USAGE_MS, measureAgain);
   return {
     name: 'Demo cluster', demo: true, writable: true, ns: '',
     subscribe(fn) {

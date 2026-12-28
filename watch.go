@@ -52,6 +52,7 @@ func watchCluster(ctx context.Context, c kubernetes.Interface, ns, only string, 
 	all.Go(func() { follow(ctx, "workload", "DaemonSet", c.AppsV1().DaemonSets(ns), fromDaemonSet, send) })
 	all.Go(func() { follow(ctx, "workload", "Job", c.BatchV1().Jobs(ns), fromJob, send) })
 	all.Go(func() { follow(ctx, "workload", "CronJob", c.BatchV1().CronJobs(ns), fromCronJob, send) })
+	all.Go(func() { followUsage(ctx, c, ns, send) })
 	all.Wait()
 }
 

@@ -16,7 +16,7 @@
     "conditions": [{ "type": "Ready", "status": "False", "reason": "ContainersNotReady", "message": "", "since": null }],
     "containers": [{
       "name": "app", "image": "web:1", "init": false, "ready": false, "restartPolicy": "", "state": "waiting", "reason": "CrashLoopBackOff", "message": "back-off",
-      "startedAt": null, "exitCode": null, "restarts": 3, "memLimitMi": 64, "lastExitCode": 0, "lastReason": "Completed", "lastFinishedAt": "2026-01-02T03:04:05Z"
+      "startedAt": null, "exitCode": null, "restarts": 3, "memLimitMi": 64, "memRequestMi": 32, "cpuLimitM": 500, "cpuRequestM": 100, "lastExitCode": 0, "lastReason": "Completed", "lastFinishedAt": "2026-01-02T03:04:05Z"
     }]
   },
   "workload": {
@@ -30,6 +30,7 @@
     "ports": [{ "name": "http", "port": 80, "target": "http", "nodePort": 0, "protocol": "TCP" }]
   },
   "node": { "id": "node-a", "name": "node-a", "created": null, "ready": true, "unschedulable": false, "version": "v1.34.0", "cpu": 8, "memoryMi": 32768, "maxPods": 110, "conditions": [] },
+  "usage": { "pods": { "shop/web-1": { "app": { "cpuM": 12, "memMi": 60 } } }, "nodes": { "node-a": { "cpuM": 900, "memMi": 8192 } }, "error": { "code": "missing", "text": "not found" } },
   "namespace": { "id": "shop", "name": "shop", "phase": "Active" },
   "event": { "id": "shop/web.1", "warning": true, "reason": "BackOff", "message": "back-off", "count": 2, "time": "2026-01-02T03:04:05Z", "ns": "shop", "kind": "Pod", "name": "web-1" }
 }

@@ -2,12 +2,14 @@
 // and patch.js changes only what is different. env is { store, nav, now, old, showLog(container), openAction(action), refresh() }.
 import { explain } from './explain.js';
 import { figure } from './figure.js';
-import { didStep, messageText, stepNow, stepsOf, tell } from './guide.js';
+import { didStep, messageText, nearMessage, stepNow, stepsOf, tell, tellNear } from './guide.js';
 import { icon } from './icons.js';
 import { bang, canOpen, longKindLabel, podsText, selOf, servicePods } from './lists-columns.js';
 import { isProblem, nodeState, podsOf, podsOfService, podState, servicesOf, STATES, workloadOf, worst } from './state.js';
+import { gaugeBar } from './scene-art.js';
 import { gull, scene } from './story-art.js';
 import { age, bytes, copy, draw, el, longName, stateLabel, toast } from './ui.js';
+import { containersOf, cpuOfLimit, fullest, isNear, loadOf, memOfLimit, NEAR, usageProblem, usedText } from './usage.js';
 
 const MAX_PODS = 60; // more are in the Pods list
 
@@ -82,6 +84,38 @@ function proofBox(pod, { store, now }) {
   const told = explain(pod, podState(pod, now, store), store, now);
   return told && closed('proof', 'Facts for experts', null, el('p', null, told.text), el('ul', { class: 'panel-proof' }, told.proof.map((line) => el('li', null, line))),
     el('ul', { class: 'panel-expert' }, told.tries.map((line) => el('li', null, line))));
+}
+
+// ---- CPU and memory ----
+
+// share: from 0 to 1, or null for no limit. The words say the same as the bar.
+function gauge(title, text, share, warns = true) {
+  const near = warns && share >= NEAR;
+  return el('div', { class: `panel-gauge${near ? ' panel-near' : ''}`, 'data-key': title },
+    el('span', { class: 'muted' }, title), el('span', { class: `number${near ? ' tone-warn' : ''}` }, text),
+    share !== null && draw(gaugeBar(share)));
+}
+
+function usageBox(pod, { store }) {
+  const list = containersOf(pod, store), why = usageProblem(store);
+  if (!list.length) return why && section('usage', 'CPU and memory', el('p', { class: 'muted' }, why));
+  // Much CPU makes a program slow, but Kubernetes does not stop it. So it is no warning.
+  return section('usage', 'CPU and memory', list.map((c) => el('div', { class: 'panel-use', 'data-key': c.name }, list.length > 1 && el('strong', null, c.name),
+    gauge('Memory', memOfLimit(c), c.share), gauge('CPU', cpuOfLimit(c), c.cpuLimitM ? c.cpuM / c.cpuLimitM : null, false))));
+}
+
+// The pod still runs, but not for long if it goes on like this.
+function nearBox(pod, env) {
+  const { store } = env;
+  if (!isNear(pod, store)) return null;
+  const story = tellNear(workloadOf(pod, store).name, fullest(pod, store));
+  // The button may be kept while the numbers change, so it reads them when somebody clicks.
+  const send = () => { const most = fullest(pod, store); if (most) copyText(nearMessage(pod, most), 'Copied. Paste it in a message to them.'); };
+  return el('section', { class: 'panel-problem', 'data-key': 'near' },
+    el('div', { class: `panel-story${env.old ? '' : ' plays'}`, 'data-key': `story ${pod.id} near` }, draw(scene(story.scene))),
+    el('h3', { class: 'tone-warn' }, 'Close to its memory limit'), el('p', null, story.text),
+    el('p', null, 'The people who made it can raise the limit, or find out why it needs so much.'),
+    el('button', { class: 'button main', type: 'button', 'data-key': `send ${pod.id}`, onclick: send }, 'Copy a message'));
 }
 
 // ---- conditions, labels, events ----
@@ -181,7 +215,7 @@ function podSummary(pod, env) {
   const { store, now } = env, own = workloadOf(pod, store), services = servicesOf(pod, store), state = podState(pod, now, store), problem = isProblem(state);
   const ready = pod.conditions.find((c) => c.type === 'Ready');
   return [
-    problemBox(pod, env),
+    problemBox(pod, env) || nearBox(pod, env),
     facts(
       !problem && fact('State', stateLabel(pod, store, now)),
       fact(ready?.status === 'True' ? 'Ready for' : 'Not ready for', ready?.since && pod.phase !== 'Succeeded' && age(ready.since, now)),
@@ -192,6 +226,7 @@ function podSummary(pod, env) {
       fact('Age', age(pod.created, now)),
       fact('Services', services.map((service) => link('Service', service, env))),
     ),
+    usageBox(pod, env),
     section('containers', 'Containers', el('ul', { class: 'panel-containers' }, pod.containers.map((c) => containerRow(c, pod, env)))),
     problem && proofBox(pod, env),
     conditions(pod.conditions, now),
@@ -252,13 +287,14 @@ function serviceSummary(service, env) {
 }
 
 function nodeSummary(node, env) {
-  const { store, now } = env, state = nodeState(node), pods = [...store.pods.values()].filter((pod) => pod.node === node.name);
+  const { store, now } = env, state = nodeState(node), load = loadOf(node, store), why = usageProblem(store), pods = [...store.pods.values()].filter((pod) => pod.node === node.name);
   const sorted = pods.map((pod) => ({ pod, bad: isProblem(podState(pod, now, store)) })).sort((a, b) => b.bad - a.bad || (a.pod.name < b.pod.name ? -1 : 1)).map(({ pod }) => pod);
   return [
     facts(
       fact('State', el('span', { class: `tone-${state.tone}` }, state.text)), fact('Version', node.version),
       fact('CPU', `${node.cpu} cores`), fact('Memory', bytes(node.memoryMi)), fact('Pods', `${pods.length} of ${node.maxPods}`), fact('Age', age(node.created, now)),
     ),
+    (load || why) && section('usage', 'CPU and memory', load ? [gauge('Memory', usedText(load.mem), load.mem), gauge('CPU', usedText(load.cpu), load.cpu)] : el('p', { class: 'muted' }, why)),
     conditions(node.conditions, now),
     podList(sorted, env, node.name, ''),
   ];

@@ -33,7 +33,7 @@
 .lists-gone .long-name { text-decoration: line-through; }
 
 .lists-box .number { text-align: right; }
-.lists-box th.number button { flex-direction: row-reverse; justify-content: start; }
+.lists-box th.number button { flex-direction: row-reverse; justify-content: flex-start; }
 .lists-box td > * { max-width: 100%; vertical-align: middle; }
 .lists-box td > span { display: inline-block; overflow: hidden; text-overflow: ellipsis; }
 .lists-box td > .kind-label, .lists-box td > a { display: inline-flex; }
@@ -59,6 +59,10 @@
 .lists-box .lists-state { width: 230px; }
 .lists-box .lists-restarts { width: 92px; }
 .lists-box .lists-workload, .lists-box .lists-node { width: 150px; }
+.lists-box .lists-cpu { width: 80px; }
+.lists-box .lists-memory { width: 104px; }
+.lists:not([data-usage]) :is(.lists-cpu, .lists-memory) { display: none; }
+.lists-memory .lists-bang { margin-left: 4px; vertical-align: -3px; }
 .lists-box .lists-type { width: 120px; }
 .lists-box .lists-address { width: 150px; }
 .lists-box .lists-ports { width: 160px; }
@@ -68,7 +72,14 @@
 .lists-box td > .lists-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 6px 0; white-space: normal; overflow-wrap: anywhere; }
 .lists-why { display: none; }
 
+@container lists (max-width: 1160px) {
+  .lists[data-usage] .lists-pods .lists-node { display: none; }
+}
+@container lists (max-width: 860px) {
+  .lists-box .lists-memory { display: none; }
+}
 @container lists (max-width: 930px) {
+  .lists-box .lists-cpu { display: none; }
   .lists-pods .lists-node, .lists-workloads .lists-images { display: none; }
   .lists-services .lists-ns { display: none; }
   .lists-services .lists-prefix { display: inline; }

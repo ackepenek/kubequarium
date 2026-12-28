@@ -26,7 +26,7 @@ type apiContext struct {
 
 // GET /api/watch sends apiMessage as server-sent events.
 type apiMessage struct {
-	Kind   string `json:"kind"`             // namespace node workload service event pod, or cluster
+	Kind   string `json:"kind"`             // namespace node workload service event pod usage, or cluster
 	Type   string `json:"type"`             // SET DELETED SYNCED OK ERROR
 	Object any    `json:"object,omitempty"` // SET, DELETED: one of the objects below. ERROR: apiError
 	Source string `json:"source,omitempty"` // only SYNCED, OK and ERROR of "workload": Deployment StatefulSet DaemonSet Job CronJob
@@ -119,6 +119,9 @@ type apiContainer struct {
 	ExitCode       *int32     `json:"exitCode"` // only if it is terminated now
 	Restarts       int32      `json:"restarts"`
 	MemLimitMi     int64      `json:"memLimitMi"`
+	MemRequestMi   int64      `json:"memRequestMi"`
+	CPULimitM      int64      `json:"cpuLimitM"` // 1000 is one core
+	CPURequestM    int64      `json:"cpuRequestM"`
 	LastExitCode   *int32     `json:"lastExitCode"`
 	LastReason     string     `json:"lastReason"`
 	LastFinishedAt *time.Time `json:"lastFinishedAt"`
@@ -184,6 +187,18 @@ type apiNode struct {
 	MemoryMi      int64          `json:"memoryMi"`
 	MaxPods       int64          `json:"maxPods"`
 	Conditions    []apiCondition `json:"conditions"`
+}
+
+// apiUsage is what Metrics Server measured last. It always replaces the one before.
+type apiUsage struct {
+	Pods  map[string]map[string]apiUse `json:"pods"`  // NS/NAME of the pod -> name of the container
+	Nodes map[string]apiUse            `json:"nodes"` // empty if they may not be read
+	Error *apiError                    `json:"error"` // why there are no pods, also "missing": no Metrics Server. Or null
+}
+
+type apiUse struct {
+	CPUm  int64 `json:"cpuM"` // 1000 is one core
+	MemMi int64 `json:"memMi"`
 }
 
 type apiNamespace struct {

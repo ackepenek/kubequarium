@@ -157,6 +157,7 @@ var allowed = regexp.MustCompile(strings.NewReplacer("NAME", `[a-z0-9][a-z0-9.-]
 		`|apis/apps/v1/(NS/)?(deployments|statefulsets|daemonsets)` +
 		`|apis/apps/v1/NS/(deployments|statefulsets)/NAME` +
 		`|apis/batch/v1/(NS/)?(jobs|cronjobs)` +
+		`|apis/metrics\.k8s\.io/v1beta1/((NS/)?pods|nodes)` +
 		`)$`))
 
 // readOnly stops every other request before it leaves this computer.

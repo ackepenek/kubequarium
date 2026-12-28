@@ -12,5 +12,8 @@ export const cabin = () => '<svg class="cabin" width="44" height="46" viewBox="0
 // tone of nodeState(). The hull takes the width of its box and is 30 px high.
 export const hull = (tone) => `<svg class="hull t-${tone}" viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden="true"><path class="side" d="M2 2h296l-24 27H24q-8 0-11-6z"/><path class="paint" d="M2 2h296l-9.8 11H7.7z"/><path class="gr" d="M10 20h272"/></svg>`;
 
+// A bar for "how much of it is used". share: from 0 to 1. Its look is in panel.css.
+export const gaugeBar = (share) => `<svg class="panel-bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="panel-track" width="100" height="8"/><rect class="panel-full" width="${Math.round(Math.max(0, Math.min(1, share)) * 100)}" height="8"/></svg>`;
+
 // A small whole ship, for a line of text about a node. tone as for hull().
 export const boat = (tone, size) => `<svg class="boat t-${tone}" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true"><path class="side" d="M8 28V12h15v16"/><path class="win" d="M12.5 17h6v5h-6z"/><path class="side" d="M3 28h42l-6 12H10q-3 0-4-3z"/><path class="paint" d="M3 28h42l-2.5 5H4.7z"/></svg>`;
