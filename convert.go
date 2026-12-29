@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -209,17 +210,43 @@ func fromDeployment(d *appsv1.Deployment) apiWorkload {
 	w.Desired, w.Ready, w.Updated = number(d.Spec.Replicas, 1), d.Status.ReadyReplicas, d.Status.UpdatedReplicas
 	w.Available, w.Replicas = d.Status.AvailableReplicas, d.Status.Replicas
 	w.ObservedGeneration, w.Paused, w.Strategy = d.Status.ObservedGeneration, d.Spec.Paused, string(d.Spec.Strategy.Type)
+	w.UpdateHash = updateHash(d)
 	for _, c := range d.Status.Conditions {
 		w.Conditions = append(w.Conditions, toCondition(string(c.Type), string(c.Status), c.Reason, c.Message, c.LastTransitionTime))
 	}
 	return w
 }
 
+// These texts of Kubernetes are not a stable API. If they change, the hash is just not known.
+var newReplicaSet = regexp.MustCompile(`^(?:ReplicaSet|Created new replica set|Found new replica set) "([a-z0-9.-]+)-([a-z0-9]+)"`)
+
+// updateHash is the hash of the new pods. Only the condition Progressing names their ReplicaSet.
+func updateHash(d *appsv1.Deployment) string {
+	if d.Status.ObservedGeneration != d.Generation {
+		return ""
+	}
+	for _, c := range d.Status.Conditions {
+		if c.Type != appsv1.DeploymentProgressing {
+			continue
+		}
+		// After a rollback this can still be the text of the rollout before. That one was complete, this one is not.
+		// With no pods at all the numbers are equal too, for example in the middle of a Recreate.
+		if c.Reason == "NewReplicaSetAvailable" && (d.Status.UpdatedReplicas != d.Status.Replicas || d.Status.Replicas == 0) {
+			return ""
+		}
+		// Kubernetes can cut a long name before it adds the hash.
+		if m := newReplicaSet.FindStringSubmatch(c.Message); m != nil && strings.HasPrefix(d.Name, m[1]) {
+			return m[2]
+		}
+	}
+	return ""
+}
+
 func fromStatefulSet(s *appsv1.StatefulSet) apiWorkload {
 	w := newWorkload("StatefulSet", s.ObjectMeta, s.Spec.Selector, s.Spec.Template)
 	w.Desired, w.Ready, w.Updated = number(s.Spec.Replicas, 1), s.Status.ReadyReplicas, s.Status.UpdatedReplicas
 	w.Available, w.Replicas = s.Status.AvailableReplicas, s.Status.Replicas
-	w.ObservedGeneration, w.Strategy = s.Status.ObservedGeneration, string(s.Spec.UpdateStrategy.Type)
+	w.ObservedGeneration, w.Strategy, w.UpdateHash = s.Status.ObservedGeneration, string(s.Spec.UpdateStrategy.Type), s.Status.UpdateRevision
 	if rolling := s.Spec.UpdateStrategy.RollingUpdate; rolling != nil {
 		w.Partition = number(rolling.Partition, 0)
 	}

@@ -145,7 +145,11 @@ const sections = {
     await until('performance.now() > from + 6000');
     const calm = await run('moves.filter((m) => m.at >= from && m.at < from + 6000).length');
     check(`healthy boxes are alive but quiet: about one move in a second (${calm} in 6 s)`, calm >= 4 && calm <= 8);
-    check('not more than 2 animations run', await run('document.getAnimations().length') <= 2);
+    // A transition is no move: a box that fills up can still be on its way.
+    const animations = () => run('document.getAnimations().filter((a) => !(a instanceof CSSTransition)).length');
+    check('not more than 2 animations run', await animations() <= 2);
+    await run('for (const b of boxes().slice(0, 3)) b.firstElementChild.animate([{ opacity: 1 }, { opacity: .9 }], 5000); void 0');
+    check('and 3 moves would be seen', await animations() > 2);
   },
 
   async states({ run, check, open, until, live }) {

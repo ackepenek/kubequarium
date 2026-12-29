@@ -53,12 +53,45 @@ type apiLogEnd struct {
 
 // POST /api/action takes apiAction and answers with apiResult or apiProblem.
 type apiAction struct {
-	Verb     string `json:"verb"` // scale restart delete
+	Verb     string `json:"verb"` // scale restart delete rollback pause resume
 	Kind     string `json:"kind"` // Deployment StatefulSet DaemonSet Pod
 	NS       string `json:"ns"`
 	Name     string `json:"name"`
 	Replicas *int32 `json:"replicas,omitempty"` // only scale, and needed there: 0 is a real value
-	UID      string `json:"uid,omitempty"`      // only delete, and needed there
+	UID      string `json:"uid,omitempty"`      // only delete and rollback, and needed there
+
+	Revision   int64 `json:"revision,omitempty"`   // only rollback, and needed there
+	Generation int64 `json:"generation,omitempty"` // the same: what the user saw
+}
+
+// GET /api/history answers with apiHistory or apiProblem (docs/design-rollout.md).
+type apiHistory struct {
+	UID        string        `json:"uid"` // of the workload, as generation
+	Generation int64         `json:"generation"`
+	More       bool          `json:"more"` // older ones are not in the list
+	Revisions  []apiRevision `json:"revisions"`
+}
+
+type apiRevision struct {
+	Revision int64       `json:"revision"`
+	Name     string      `json:"name"` // of the ReplicaSet or ControllerRevision
+	Hash     string      `json:"hash"` // as in the label of its pods
+	Created  *time.Time  `json:"created"`
+	Current  bool        `json:"current"`
+	Cause    string      `json:"cause"` // kubernetes.io/change-cause
+	Images   []string    `json:"images"`
+	Changes  []apiChange `json:"changes"` // since the revision before
+	Undo     []apiChange `json:"undo"`    // what a rollback to it would change now
+}
+
+// apiChange has names only. From and To are filled for image and resources, never for another one.
+type apiChange struct {
+	What      string `json:"what"` // image env command args resources ports probe volume label annotation restart container other
+	Op        string `json:"op"`   // added removed changed
+	Container string `json:"container"`
+	Name      string `json:"name"`
+	From      string `json:"from"`
+	To        string `json:"to"`
 }
 
 type apiResult struct {
@@ -142,6 +175,7 @@ type apiWorkload struct {
 	Partition          int32             `json:"partition"`
 	Generation         int64             `json:"generation"`
 	ObservedGeneration int64             `json:"observedGeneration"`
+	UpdateHash         string            `json:"updateHash"` // of the new pods, "" if it is not known
 	Paused             bool              `json:"paused"`
 	Suspended          bool              `json:"suspended"`
 	Strategy           string            `json:"strategy"`

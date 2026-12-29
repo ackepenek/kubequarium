@@ -145,6 +145,9 @@ export function kubectl(action, context, info) {
   const command = {
     scale: `scale ${word(target)} --replicas=${Number(action.replicas)}`,
     restart: `rollout restart ${word(target)}`,
+    rollback: `rollout undo ${word(target)} --to-revision=${Number(action.revision)}`,
+    pause: `rollout pause ${word(target)}`,
+    resume: `rollout resume ${word(target)}`,
     delete: `delete pod ${word(action.name)}`,
   }[action.verb];
   return `${start} --context ${quote(context)} -n ${word(action.ns)} ${command}`;

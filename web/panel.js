@@ -2,6 +2,7 @@
 // data-wide on the root makes it fill the view (Expand).
 import { writeLock } from './action-dialog.js';
 import { figure } from './figure.js';
+import { createReader, HISTORY_KINDS, historyTab } from './history.js';
 import { icon } from './icons.js';
 import { kindIcon } from './kind-icons.js';
 import * as logView from './log-view.js';
@@ -21,6 +22,7 @@ export function mount(root, ctx) {
   let log = null; // { id, view }
   let opener = null, enterAt = -Infinity; // the row or box that gets the focus back
   let closing = null;
+  const history = createReader(() => update());
 
   // ---- elements ----
 
@@ -85,6 +87,7 @@ export function mount(root, ctx) {
     if (!sel) return;
     const inside = root.contains(document.activeElement);
     sel = object = null;
+    history.stop();
     closeLog();
     if (inside) (opener?.isConnected ? opener : document.querySelector('.lists-open[tabindex="0"]') || document.getElementById('view')).focus({ preventScroll: true });
     opener = null;
@@ -117,7 +120,7 @@ export function mount(root, ctx) {
     object = live || object;
     const env = { store, nav, now: dataTime(ctx), old: isOld(store.status), showLog, openAction: ctx.openAction, refresh };
     drawHead(kind, env);
-    const names = [['summary', 'Summary'], ...(kind === 'Pod' ? [['logs', 'Logs']] : []), ['events', 'Events', object && eventCount(kind, object, store)]];
+    const names = [['summary', 'Summary'], ...(kind === 'Pod' ? [['logs', 'Logs']] : []), ...(HISTORY_KINDS.includes(kind) ? [['history', 'History']] : []), ['events', 'Events', object && eventCount(kind, object, store)]];
     tab = names.some(([name]) => name === route.tab) ? route.tab : 'summary';
     drawTabs(names);
     drawNotes(kind, live, env);
@@ -125,9 +128,16 @@ export function mount(root, ctx) {
     content.hidden = isLog;
     logBox.hidden = !isLog;
     if (isLog) openLog();
-    else patchChildren(content, object ? (tab === 'events' ? eventsTab(kind, object, env) : summaryTab(kind, object, env)) : missing(kind));
+    else patchChildren(content, object ? tabOf(kind, live, env) : missing(kind));
+    if (tab !== 'history' || !object) history.stop();
     drawActions(kind, live);
     if (wasInside && document.activeElement === document.body) tabs.querySelector('[aria-selected=true]').focus({ preventScroll: true }); // its place is hidden now
+  }
+
+  function tabOf(kind, live, env) {
+    if (tab === 'events') return eventsTab(kind, object, env);
+    if (tab !== 'history') return summaryTab(kind, object, env);
+    return historyTab(object, history.look(ctx.source(), object, Boolean(live)), { ...env, gone: !live, locked: writeLock(ctx) !== 'open', readAgain: history.again });
   }
 
   // After a step: the next one is open, and has the focus.
@@ -232,6 +242,7 @@ export function mount(root, ctx) {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onPointer, true);
       closing?.cancel();
+      history.stop();
       closeLog();
       setWide(false);
       root.replaceChildren();

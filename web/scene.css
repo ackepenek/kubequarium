@@ -10,6 +10,14 @@
 .boxes-pale { opacity: .3; }
 .boxes-tip { position: fixed; z-index: 20; display: grid; gap: 2px; max-width: 320px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); pointer-events: none; overflow-wrap: anywhere; }
 
+/* The gull points to it, for 3 seconds. */
+.overview-ring { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 8px; scroll-margin: 16px; }
+.overview-row.overview-ring { outline-offset: -3px; }
+/* Shelves stand side by side without a gap. This ring runs where no shelf, heading or name has text. */
+.overview-place.overview-ring { position: relative; outline: 0; }
+.overview-place.overview-ring::after { content: ""; position: absolute; z-index: 2; inset: 2px 3px -3px -6px; border: 3px solid var(--accent); border-radius: 8px; pointer-events: none; }
+.overview-figure.overview-ring { outline-width: 2px; outline-offset: 0; border-radius: 50%; }
+
 /* THE HARBOUR: reading, or nothing to see */
 .boxes-waiting { display: grid; justify-items: center; margin: 32px auto 0; width: min(420px, 100%); }
 .boxes-sea { width: 100%; height: 24px; border-radius: 0 0 8px 8px; overflow: hidden; }
@@ -42,7 +50,15 @@
 .overview-boxes .boxes-pod:has(.hook) { margin-top: -6px; margin-bottom: 6px; }
 .overview-more { align-self: center; margin: 14px 0 0 6px; padding: 4px; color: var(--muted); font-weight: 600; text-decoration: none; }
 .overview-more:hover { color: var(--accent); text-decoration: underline; }
-.overview-open { display: flex; align-self: flex-start; min-width: 0; max-width: calc(100% - 16px); min-height: 24px; margin-top: 6px; align-items: center; font-weight: 600; border-radius: 4px; }
+/* The place of the button is always free, so the name never moves. */
+.overview-name { position: relative; display: flex; margin-top: 6px; padding-right: 40px; }
+.button.overview-actions { position: absolute; top: -2px; right: 8px; width: 28px; min-height: 28px; color: var(--muted); opacity: 0; }
+.overview-place:is(:hover, :focus-within) .button.overview-actions, .button.overview-actions[aria-expanded=true] { opacity: 1; }
+@media (hover: none), (any-pointer: coarse) {
+  .button.overview-actions { opacity: 1; }
+  .overview-actions::after { content: ""; position: absolute; inset: -4px -8px -12px; } /* a finger needs more room */
+}
+.overview-open { display: flex; min-width: 0; min-height: 24px; align-items: center; font-weight: 600; border-radius: 4px; }
 .overview-open:hover:not(:disabled) { text-decoration: underline; }
 .overview-open:disabled { opacity: 1; }
 .overview-open[aria-current] { color: var(--accent); }
@@ -96,7 +112,9 @@
   .overview-shelf { grid-template-columns: 1fr 1fr; }
   .overview-boxes { --slot: 36px; margin-bottom: -4px; }
   .overview-boxes .boxes-pod { place-items: end center; }
-  .overview-open { min-height: 32px; margin-top: 2px; }
+  .overview-name { margin-top: 2px; padding-right: 36px; }
+  .overview-open { min-height: 32px; }
+  .button.overview-actions { top: 0; right: 4px; width: 32px; min-height: 32px; }
   .overview-line { flex-wrap: wrap; gap: 0 12px; padding: 8px 0; }
   .overview-line > .muted { flex: 1 1 60%; }
   .overview-show { min-height: 44px; padding: 0 4px; }

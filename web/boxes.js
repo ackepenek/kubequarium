@@ -1,12 +1,15 @@
-// The pod boxes that ships and shelves share: which ones stand where, their changes, tooltip, click and keys.
+// The pod boxes that ships and shelves share: which ones stand where, their changes, tooltip, menu, click and keys.
+import { HISTORY_KINDS } from './history.js';
+import { actionItems } from './pop-menu.js';
 import { crane, wave } from './scene-art.js';
 import { createStage, dangle, glide, motionState, onMotion } from './motion.js';
-import { isProblem, podState, stateText } from './state.js';
+import { isProblem, podState, stateText, workloadOf } from './state.js';
 import { count, draw, el, stateLabel } from './ui.js';
 import { cpuText, fullest, memOfLimit, memText, NEAR, totalOf } from './usage.js';
 
 const TIP_MS = 300;
 const NEW_MS = 2000; // how long a new box has a ring when nothing may move
+let asked = null; // the key of the pod with the open menu: there is one menu for the page
 
 export const keyOf = (pod) => pod.uid || pod.id; // a pod of a StatefulSet comes back with the same name
 const mark = (node, on) => { if (on) node.setAttribute('aria-current', 'true'); else node.removeAttribute('aria-current'); };
@@ -35,12 +38,13 @@ export function showMessage(place, key, build) {
 
 // The pods to draw, in the order of `pods`: at most `limit`, problems first. A pod that is drawn stays drawn,
 // so a change of its state moves no other box. Of the finished ones only the newest `finished` start to be drawn.
-export function choose(pods, stateOf, drawn, limit, { finished = Infinity, first = () => true } = {}) {
+// keep: the key of a pod that stays in any case.
+export function choose(pods, stateOf, drawn, limit, { finished = Infinity, first = () => true, keep = asked } = {}) {
   const done = pods.filter((pod) => stateOf(pod) === 'done');
   const old = new Set(done.slice(0, Math.max(0, done.length - finished)));
   const open = pods.filter((pod) => !old.has(pod) || drawn.has(keyOf(pod)));
   if (open.length <= limit) return open;
-  const rank = (pod) => (first(pod) ? 0 : 3) + (isProblem(stateOf(pod)) ? 0 : drawn.has(keyOf(pod)) ? 1 : 2);
+  const rank = (pod) => (keyOf(pod) === keep ? -1 : first(pod) ? 0 : 3) + (isProblem(stateOf(pod)) ? 0 : drawn.has(keyOf(pod)) ? 1 : 2);
   const chosen = new Set([...open].sort((a, b) => rank(a) - rank(b)).slice(0, limit));
   return open.filter((pod) => chosen.has(pod));
 }
@@ -54,6 +58,23 @@ export function arrange(before, chosen, existing) {
   return [...kept, ...fresh];
 }
 
+// ---- the menu of a box ----
+
+const toPod = ({ ns, name }, tab) => ({ sel: { kind: 'pod', ns, name }, ...(tab && { tab }) });
+
+// read() gives the pod of now, or null if it is gone: then there is no menu.
+export function boxItems(ctx, read) {
+  const { store, nav } = ctx, pod = read();
+  if (!pod) return null;
+  const { kind, ns, name, workload } = workloadOf(pod, store);
+  return [
+    { id: 'details', text: 'Details', icon: 'details', run: () => nav.go(toPod(pod, 'summary')) },
+    { id: 'logs', text: 'Logs', icon: 'logs', run: () => nav.go(toPod(pod, 'logs')) },
+    workload && HISTORY_KINDS.includes(kind) && { id: 'history', text: `History of ${name}`, icon: 'history', run: () => nav.go({ sel: { kind: kind.toLowerCase(), ns, name }, tab: 'history' }) },
+    ...actionItems(ctx, 'Pod', read),
+  ].filter(Boolean);
+}
+
 // ---- the boxes of one view ----
 
 // A row of boxes: a place on a shelf, or the deck of a ship. closed() is called after boxes went away.
@@ -62,6 +83,7 @@ export const createRow = (stack, { closed = () => {} } = {}) => ({ stack, closed
 export function createBoxes(root, ctx) {
   const { store, nav } = ctx, stage = createStage(), owners = new WeakMap(); // button -> { row, box }
   let changes = [], tip = null, tipTimer = null;
+  let menuOf = null, clicked = null; // the button with the open menu, and the one of the last click
 
   const isSelected = ({ ns, name }) => {
     const { sel } = nav.get();
@@ -70,7 +92,7 @@ export function createBoxes(root, ctx) {
   const buttons = (row) => [...row.boxes.values()].filter((box) => !box.still).map((box) => box.slot).sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1));
 
   function create(row, pod, state, size) {
-    const slot = el('button', { class: 'boxes-pod', type: 'button', tabindex: -1 });
+    const slot = el('button', { class: 'boxes-pod', type: 'button', tabindex: -1, 'aria-keyshortcuts': 'M' }); // no aria-haspopup: Enter opens the details
     const box = { slot, state, size, pod, still: false };
     owners.set(slot, { row, box });
     stage.add(box);
@@ -111,6 +133,7 @@ export function createBoxes(root, ctx) {
     changes.push({ box, from: box.state, to: null, group: row, done: () => close(row, box) });
   }
   function remove(box) {
+    if (menuOf === box.slot) ctx.menu.close();
     stage.remove(box);
     box.slot.remove();
   }
@@ -129,7 +152,9 @@ export function createBoxes(root, ctx) {
   // Puts the pods into the row, in this order. live: changes may be shown with a move.
   // still(pod): the box is only there for the picture, it is pale and has no tab stop.
   function fill(row, pods, { size, live, now, stateOf, still = () => false }) {
-    const keys = new Set(pods.map(keyOf)), focused = row.stack.contains(document.activeElement) ? document.activeElement : null;
+    const keys = new Set(pods.map(keyOf)), owner = menuOf && owners.get(menuOf);
+    if (owner?.row === row && !keys.has(keyOf(owner.box.pod))) ctx.menu.close(); // first, so that the focus is back on the box
+    const focused = row.stack.contains(document.activeElement) ? document.activeElement : null;
     const place = focused ? buttons(row).indexOf(focused) : -1;
     for (const [key, box] of row.boxes) if (!keys.has(key)) takeAway(row, key, box, live);
 
@@ -169,7 +194,7 @@ export function createBoxes(root, ctx) {
   }
 
 
-  // ---- tooltip, click and keys, one listener for all boxes ----
+  // ---- tooltip, menu, click and keys, one listener for all boxes ----
 
   const boxAt = ({ target }) => target.closest?.('.boxes-pod:not([aria-hidden])');
   function showTip(slot) {
@@ -199,7 +224,7 @@ export function createBoxes(root, ctx) {
   }
   function planTip(event) {
     const slot = boxAt(event);
-    if (!slot || slot === tip?.slot) return;
+    if (!slot || slot === tip?.slot || ctx.menu.isOpen()) return;
     hideTip();
     if (event.type === 'pointerover') stage.greet(owners.get(slot).box);
     tipTimer = setTimeout(() => { if (slot.isConnected) showTip(slot); }, TIP_MS);
@@ -226,15 +251,33 @@ export function createBoxes(root, ctx) {
     list[next].tabIndex = 0;
     list[next].focus();
   }
+  function openMenu(slot) {
+    const { pod } = owners.get(slot).box;
+    const read = () => { const now = store.pods.get(pod.id); return now && keyOf(now) === keyOf(pod) ? now : null; }; // a new pod with the same name is another one
+    const title = () => { const now = read() || pod; return [el('strong', null, now.name), ' ', stateLabel(now, store, ctx.now())]; };
+    hideTip();
+    ctx.menu.open({ anchor: slot, title, items: () => boxItems(ctx, read), onClose: () => { menuOf = asked = null; } });
+    if (ctx.menu.isOpen()) { menuOf = slot; asked = keyOf(pod); }
+  }
+  // One click: the menu. The second click of a double click, and Enter (a click without a pointer, its detail is 0): the details.
   function onClick(event) {
+    const slot = boxAt(event), again = event.detail > 1;
+    if (!again) clicked = slot;
+    if (!slot || slot !== clicked) return; // the page moved between two fast clicks, and another box is under the pointer
+    if (event.detail && !again) return openMenu(slot);
+    hideTip();
+    ctx.menu.close();
+    nav.go(toPod(owners.get(slot).box.pod));
+  }
+  // The right button, the menu key, a long press, and "m" of help.js.
+  function onMenu(event) {
     const slot = boxAt(event);
     if (!slot) return;
-    const { ns, name } = owners.get(slot).box.pod;
-    hideTip();
-    nav.go({ sel: { kind: 'pod', ns, name } });
+    event.preventDefault();
+    if (slot !== menuOf) openMenu(slot);
   }
 
-  const listeners = { pointerover: planTip, pointerout: hideTip, focusin: (event) => { if (boxAt(event)?.matches(':focus-visible')) planTip(event); }, focusout: hideTip, keydown: onKey, click: onClick };
+  const listeners = { pointerover: planTip, pointerout: hideTip, focusin: (event) => { if (boxAt(event)?.matches(':focus-visible')) planTip(event); }, focusout: hideTip, keydown: onKey, click: onClick, contextmenu: onMenu };
   for (const [name, fn] of Object.entries(listeners)) root.addEventListener(name, fn);
   root.parentElement.addEventListener('scroll', hideTip);
 
@@ -264,6 +307,7 @@ export function createBoxes(root, ctx) {
     },
     destroy() {
       hideTip();
+      if (menuOf) ctx.menu.close();
       resized.disconnect();
       stage.destroy();
       for (const [name, fn] of Object.entries(listeners)) root.removeEventListener(name, fn);

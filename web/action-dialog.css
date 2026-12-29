@@ -20,6 +20,7 @@
 .action-dialog-old { filter: grayscale(1); opacity: .4; }
 .action-dialog-more { padding-right: 4px; }
 
+.action-dialog-undo { display: grid; gap: 4px; }
 .action-dialog-texts { display: grid; gap: 4px; }
 .action-dialog-texts:empty { display: none; }
 .action-dialog-risk { display: flex; align-items: center; gap: 10px; min-height: var(--control); padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--warn-soft); font-weight: 600; cursor: pointer; }

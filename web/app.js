@@ -14,6 +14,7 @@ import * as notice from './notice.js';
 import * as overview from './overview.js';
 import * as panel from './panel.js';
 import * as picker from './picker.js';
+import { createMenu } from './pop-menu.js';
 import { isProblem, podState } from './state.js';
 import { createStore } from './store.js';
 import * as topbar from './topbar.js';
@@ -121,6 +122,7 @@ export function start({ loadInfo = fetchInfo, openSource = openAnySource } = {})
     },
     now: () => Date.now(),
   };
+  ctx.menu = createMenu(ctx);
 
   async function load() {
     info = null;

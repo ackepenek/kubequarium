@@ -1,7 +1,8 @@
-// The dialog for the three changes: scale, restart, delete a pod (7.4 and 7.5).
+// The dialog for all changes: scale, restart, delete a pod (7.4 and 7.5), rollback, pause and resume (design-rollout.md).
 // It is mounted once and stays. No other module calls source.act().
 import { DEMO } from './app.js';
 import { figure } from './figure.js';
+import { changeList } from './history.js';
 import { icon } from './icons.js';
 import { APP_NAME } from './name.js';
 import { follow, forget, track } from './progress.js';
@@ -11,7 +12,9 @@ import { copy, count, draw, el, kubectl, toast } from './ui.js';
 const MOST = 500; // the program refuses more
 const MOST_BOXES = 20;
 const DOUBLE_CLICK_MS = 400;
-const WORDS = { scale: 'Scale', restart: 'Restart', delete: 'Delete pod' };
+const WORDS = { scale: 'Scale', restart: 'Restart', delete: 'Delete pod', rollback: 'Go back', pause: 'Pause', resume: 'Resume' };
+const titleOf = ({ verb, name, revision }) => (verb === 'rollback' ? `Go back ${name} to revision ${revision}?` : `${WORDS[verb]} ${name}?`);
+const CHANGED = 'It changed in the meantime. Look at the history again.';
 
 const FAILED = {
   readonly: () => 'This cluster is read-only here.',
@@ -20,13 +23,13 @@ const FAILED = {
   invalid: ({ message }) => `The request is not valid: ${message}`,
   unauthorized: () => 'Your login for this cluster does not work. Log in again in your terminal, then try again.',
   forbidden: ({ ns, message }) => `Your user may not do this in ${ns}. ${message}`,
-  gone: () => 'It does not exist any more.',
-  conflict: () => 'It changed in the meantime. Look again, then try again.',
+  gone: ({ verb }) => (verb === 'rollback' ? 'This revision or its workload does not exist any more. Look at the history again.' : 'It does not exist any more.'),
+  conflict: ({ verb }) => (verb === 'rollback' ? CHANGED : 'It changed in the meantime. Look again, then try again.'),
   rejected: ({ message }) => `The cluster refused it: ${message}`,
   unreachable: () => 'The cluster did not answer. Check the state before you try again.',
   timeout: () => 'No answer. The change may or may not have happened. Check the state.',
 };
-const failedText = ({ code, message }, ns, info) => (FAILED[code] ? FAILED[code]({ ns, info, message }).trim() : `The change failed: ${message || code}`);
+const failedText = ({ code, message }, { verb, ns }, info) => (FAILED[code] ? FAILED[code]({ verb, ns, info, message }).trim() : `The change failed: ${message || code}`);
 
 // 'open', 'readonly': the program does not allow changes in this cluster, 'nokey': only this tab cannot.
 export function writeLock({ source, nav }) {
@@ -46,8 +49,22 @@ function restartText({ name, desired, partition, strategy }) {
   return desired === 1 ? 'Its pod is replaced by a new one.' : `All ${desired} pods are replaced, step by step.`;
 }
 
+// Some pods can run this revision already, so it does not say that all are replaced.
+function rollbackText(object, revision) {
+  const { strategy, desired, partition } = object;
+  if (strategy === 'OnDelete' || strategy === 'Recreate' || !desired || partition > 0) return restartText(object);
+  return `Pods are replaced step by step, until ${desired === 1 ? 'its pod runs' : `all ${desired} pods run`} revision ${revision}.`;
+}
+
+function pauseTexts({ updated, replicas }) {
+  return [el('p', null, 'Running pods stay as they are. Changes wait until somebody resumes it.'),
+    replicas > updated && el('p', { class: 'tone-warn' }, 'A change is on its way now. It stops in the middle, with old and new pods.')];
+}
+
 function whyNot(verb, object) {
-  if (verb === 'restart' && object.paused) return `This ${object.kind.toLowerCase()} is paused.`;
+  if ((verb === 'restart' || verb === 'rollback') && object.paused) return `This ${object.kind.toLowerCase()} is paused.`;
+  if (verb === 'pause' && object.paused) return 'It is paused already.';
+  if (verb === 'resume' && !object.paused) return 'It is not paused any more.';
   if (verb !== 'delete') return '';
   if (object.ownerKind === 'Node') return 'The node manages this pod.';
   return object.phase === 'Terminating' ? 'It is already leaving.' : '';
@@ -69,8 +86,15 @@ function scaleTexts({ kind, ready, desired }) {
   ];
 }
 
-const texts = (verb, object, store) => (verb === 'scale' ? scaleTexts(object)
-  : verb === 'restart' ? [el('p', null, restartText(object))] : deleteTexts(object, store)).filter(Boolean);
+const TEXTS = {
+  scale: scaleTexts,
+  restart: (object) => [el('p', null, restartText(object))],
+  delete: deleteTexts,
+  rollback: (object, store, { revision }) => [el('p', null, rollbackText(object, revision)), el('p', null, 'ConfigMaps and Secrets do not go back. If somebody changed them, they stay changed.')],
+  pause: pauseTexts,
+  resume: () => [el('p', null, 'Changes that waited start now.')],
+};
+const texts = (action, object, store) => TEXTS[action.verb](object, store, action).filter(Boolean);
 
 // The pods of today and of tomorrow: new ones are outlines, leaving ones are gray.
 function boxes(workload, wanted, store, now) {
@@ -116,8 +140,11 @@ export function mount(root, ctx) {
 
   // Exactly the fields that the program accepts.
   function request() {
-    const { verb, kind, ns, name } = task.action;
-    return { verb, kind, ns, name, ...(verb === 'scale' && { replicas: wantedNumber() }), ...(verb === 'delete' && { uid: task.uid }) };
+    const { verb, kind, ns, name, revision, uid, generation } = task.action;
+    return {
+      verb, kind, ns, name, ...(verb === 'scale' && { replicas: wantedNumber() }), ...(verb === 'delete' && { uid: task.uid }),
+      ...(verb === 'rollback' && { revision, uid, generation }), // of the history that the user saw
+    };
   }
 
   // The command, or null and a sentence.
@@ -133,6 +160,7 @@ export function mount(root, ctx) {
     const entry = kinds[kind === 'Pod' ? 'pod' : `workload/${kind}`];
     if (isOld(store.status)) return 'The data is old. Wait until the cluster answers again.';
     if (!entry.synced || entry.error) return 'The data is not complete yet. Wait a moment.';
+    if (verb === 'rollback' && (object ? object.generation !== task.action.generation : find(task.action))) return CHANGED;
     if (!object) return `${name} does not exist any more.`;
     if (verb !== 'scale') return whyNot(verb, object);
     if (wantedNumber() === null) return `Choose a number from 0 to ${MOST}.`;
@@ -161,7 +189,7 @@ export function mount(root, ctx) {
   }
 
   function build() {
-    const { action } = task, { verb, name } = action;
+    const { action } = task, { verb } = action;
     const stepper = (label, sign, step) => el('button', { class: 'button icon-only', 'aria-label': label, title: label, onclick: () => stepBy(step) }, draw(icon(sign)));
     const code = el('code');
     ui = {
@@ -186,9 +214,11 @@ export function mount(root, ctx) {
     };
     ui.risk = el('label', { class: 'action-dialog-risk' }, ui.tick, ui.tickText);
     ui.box = el('div', { class: 'action-dialog-box', tabindex: '-1' },
-      el('h2', { id: 'action-dialog-title' }, `${WORDS[verb]} ${name}?`),
+      el('h2', { id: 'action-dialog-title' }, titleOf(action)),
       el('dl', { class: 'action-dialog-target' }, targetRows(task)),
       verb === 'scale' && el('div', { class: 'action-dialog-scale' }, el('div', { class: 'action-dialog-number' }, ui.minus, ui.input, ui.plus, ui.from), ui.boxes),
+      // Made one time, so that an open list stays open.
+      verb === 'rollback' && el('div', { class: 'action-dialog-undo' }, el('h3', null, 'What will change'), action.undo.length ? changeList(action.undo) : el('p', null, 'No difference was found.')),
       ui.texts, ui.risk,
       el('div', { class: 'action-dialog-command' },
         el('div', null, el('span', { class: 'small muted' }, task.context === DEMO ? 'On a real cluster, the same as' : 'Same as'), ui.copy), el('pre', null, code)),
@@ -214,11 +244,11 @@ export function mount(root, ctx) {
   }
 
   function refresh() {
-    const { action: { verb, ns }, sending, failure } = task;
+    const { action, sending, failure } = task, { verb } = action;
     const found = find(task.action), object = found?.uid === task.uid ? found : null; // another uid is a new object with the old name
     if (object) task.object = object;
     if (verb === 'scale') refreshNumber(task.object);
-    ui.texts.replaceChildren(...texts(verb, task.object, store));
+    ui.texts.replaceChildren(...texts(action, task.object, store));
 
     const lock = writeLock(ctx), locked = lock !== 'open';
     const reason = blocked(object), needed = !locked && object ? risk(object) : '';
@@ -234,7 +264,7 @@ export function mount(root, ctx) {
     ui.copyMain.hidden = !locked;
     ui.copy.disabled = ui.copyMain.disabled = !text;
 
-    put(ui.error, failure ? failedText(failure, ns, task.info) : '');
+    put(ui.error, failure ? failedText(failure, action, task.info) : '');
     ui.error.hidden = !failure;
     const why = { readonly: 'This cluster is read-only here.', nokey: 'Read-only in this tab. To make changes, open the address from your terminal.' }[lock] || (sending ? '' : reason);
     put(ui.why, why);
@@ -272,7 +302,7 @@ export function mount(root, ctx) {
       refresh();
       ui.error.scrollIntoView({ block: 'nearest' });
       ui.cancel.focus();
-    } else toast(`${name}: ${failedText(answer, action.ns, mine.info)}`, 'bad');
+    } else toast(`${name}: ${failedText(answer, action, mine.info)}`, 'bad');
   }
 
   show = (action) => {

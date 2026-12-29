@@ -433,3 +433,27 @@ test('only problems are loud, and small boxes have no planks and no sign', () =>
   assert.match(figure('crash', 48), /class="gr".*class="badge"/);
   assert.match(figure('image', 42), /class="badge"/, 'an empty outline alone looks broken');
 });
+
+test('the fixture has a history, goes back, and waits while it is paused', async (t) => {
+  clock(t);
+  const source = createFixtureSource(18), store = filledStore(source), id = { kind: 'Deployment', ns: 'shop', name: 'web' };
+  const ask = async (promise) => { pass(400); return promise; };
+  const web = () => store.workloads.get('Deployment/shop/web');
+  const { history } = await ask(source.history(id));
+  assert.deepEqual(history.revisions.map((r) => [r.revision, r.current]), [[3, true], [2, false], [1, false]]);
+  assert.deepEqual(Object.keys(history.revisions[0]).sort(), Object.keys(contract.history.revisions[0]).sort());
+  assert.equal(history.revisions[0].hash, web().updateHash);
+  assert.equal((await ask(source.history({ ...id, name: 'fail-forbidden', ns: 'zz-answers' }))).code, 'forbidden');
+
+  const back = { verb: 'rollback', ...id, revision: 1, uid: web().uid, generation: web().generation };
+  assert.equal((await ask(source.act({ ...back, generation: 9 }))).code, 'conflict');
+  assert.equal((await ask(source.act(back))).ok, true);
+  pass(20_000);
+  assert.deepEqual([web().updated, web().available, web().images[0]], [3, 3, 'registry.example/app:1.3.0']);
+  assert.ok(podsOf(web().id, store).every((p) => p.image === 'registry.example/app:1.3.0'));
+  assert.equal((await ask(source.act({ verb: 'pause', ...id }))).ok, true);
+  pass(2500);
+  assert.equal(web().paused, true);
+  assert.equal((await ask(source.act({ verb: 'restart', ...id }))).code, 'invalid');
+  source.close();
+});

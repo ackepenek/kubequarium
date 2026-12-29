@@ -180,6 +180,37 @@ func TestWorkloads(t *testing.T) {
 	}
 }
 
+func TestUpdateHash(t *testing.T) {
+	if got := fromStatefulSet(&appsv1.StatefulSet{Status: appsv1.StatefulSetStatus{UpdateRevision: "db-5d4f"}}).UpdateHash; got != "db-5d4f" {
+		t.Errorf("StatefulSet: %q", got)
+	}
+	for _, c := range []struct {
+		reason, message   string
+		observed          int64
+		replicas, updated int32
+		want              string
+	}{
+		{"NewReplicaSetCreated", `Created new replica set "web-api-7c9f"`, 4, 3, 0, "7c9f"},
+		{"FoundNewReplicaSet", `Found new replica set "web-api-7c9f"`, 4, 3, 0, "7c9f"},
+		{"ReplicaSetUpdated", `ReplicaSet "web-api-7c9f" is progressing.`, 4, 4, 1, "7c9f"},
+		{"NewReplicaSetAvailable", `ReplicaSet "web-api-7c9f" has successfully progressed.`, 4, 3, 3, "7c9f"},
+		{"ProgressDeadlineExceeded", `ReplicaSet "web-api-7c9f" has timed out progressing.`, 4, 4, 1, "7c9f"},
+		{"ReplicaSetUpdated", `ReplicaSet "web-7c9f" is progressing.`, 4, 4, 1, "7c9f"},                   // a name that was cut
+		{"NewReplicaSetAvailable", `ReplicaSet "web-api-7c9f" has successfully progressed.`, 4, 3, 0, ""}, // still the old text
+		{"NewReplicaSetAvailable", `ReplicaSet "web-api-7c9f" has successfully progressed.`, 4, 0, 0, ""}, // the same, in the middle of a Recreate
+		{"ReplicaSetUpdated", `ReplicaSet "web-api-7c9f" is progressing.`, 3, 4, 1, ""},
+		{"ReplicaSetUpdated", `ReplicaSet "other-7c9f" is progressing.`, 4, 4, 1, ""},
+		{"ReplicaSetCreateError", `Failed to create new replica set "web-api-7c9f": no`, 4, 3, 0, ""},
+		{"DeploymentPaused", "Deployment is paused", 4, 3, 3, ""},
+	} {
+		d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "web-api", Generation: 4}, Status: appsv1.DeploymentStatus{ObservedGeneration: c.observed,
+			Replicas: c.replicas, UpdatedReplicas: c.updated, Conditions: []appsv1.DeploymentCondition{{Type: "Available"}, {Type: "Progressing", Reason: c.reason, Message: c.message}}}}
+		if got := fromDeployment(d).UpdateHash; got != c.want {
+			t.Errorf("%s, observed %d: got %q, want %q", c.message, c.observed, got, c.want)
+		}
+	}
+}
+
 func TestToServiceAndNode(t *testing.T) {
 	same(t, "service", toService(&corev1.Service{ObjectMeta: about,
 		Spec: corev1.ServiceSpec{Type: "LoadBalancer", ClusterIP: "10.96.0.1", ExternalIPs: []string{"1.1.1.1"}, Selector: map[string]string{"app": "web"},

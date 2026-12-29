@@ -2,9 +2,12 @@
 // A workload is in the list or on a shelf, never in both.
 import { explain } from './explain.js';
 import { tell, tellNear, tellNode } from './guide.js';
-import { appear, glide } from './motion.js';
+import { HISTORY_KINDS } from './history.js';
+import { icon } from './icons.js';
+import { appear, glide, motionState } from './motion.js';
 import { NO_NODES, nodesText, podCount } from './nodes.js';
 import { arrange, choose, createBoxes, createNews, createRow, createWaiting, focusFirstBox, isOtherPick, keyOf, nothingMatches, putInOrder, setText, showMessage } from './boxes.js';
+import { actionItems } from './pop-menu.js';
 import { boat } from './scene-art.js';
 import { gull, scene } from './story-art.js';
 import { isOld, isProblem, matches, nodeState, podsOf, podState, STATES, stateText, workloadOf, worst } from './state.js';
@@ -15,6 +18,7 @@ const SIZE = 42; // px, for all figures of this view
 const MOST_ON_SHELF = 4, NEWEST_FINISHED = 3;
 const MOST_ROWS = 8, FIRST_ROWS = 6; // more than 8 rows: 6 and a button
 export const CALM_MS = 60_000; // so long a workload must be fine before it leaves the list
+const POINT_MS = 3000; // how long the gull points to something
 
 // ---- pure parts, tested in test/web/scene.test.js ----
 
@@ -116,6 +120,16 @@ export function goneText(all, problems) {
 
 export const inWords = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(''));
 
+// The menu of a workload on a shelf. read() gives the workload of now, or null if it is gone: then there is no menu.
+export function shelfItems(ctx, sel, read) {
+  const workload = read(), show = (tab) => () => ctx.nav.go({ sel, tab });
+  return workload && [
+    { id: 'details', text: 'Details', icon: 'details', run: show('summary') },
+    ...(HISTORY_KINDS.includes(workload.kind) ? [{ id: 'history', text: 'History', icon: 'history', run: show('history') }] : []),
+    ...actionItems(ctx, workload.kind, read),
+  ];
+}
+
 // ---- parts of the page ----
 
 // The address of the object behind a card, or null: the panel does not know owners like a Rollout.
@@ -125,15 +139,18 @@ function selOf({ kind, ns, name, workload, pods }) {
 }
 const isSame = (a, b) => Boolean(a && b) && a.kind === b.kind && a.ns === b.ns && a.name === b.name;
 const mark = (node, on) => { if (on) node.setAttribute('aria-current', 'true'); else node.removeAttribute('aria-current'); };
+// Before something leaves the page: the focus must not get lost with it.
+const passFocus = (root) => { if (root.contains(document.activeElement)) document.getElementById('view').focus({ preventScroll: true }); };
 
 // One workload on a shelf: its boxes, its name, and one line.
-function createPlace(model, { boxes, nav }) {
+function createPlace(model, { boxes, nav, openMenu }) {
   const stack = el('div', { class: 'overview-boxes', role: 'group' });
   const more = el('a', { class: 'overview-more muted number', hidden: true });
   const open = el('button', { class: 'overview-open', type: 'button', onclick: () => { const sel = selOf(place.model); if (sel) nav.go({ sel }); } }, longName(model.name));
+  const actions = el('button', { class: 'button icon-only quiet overview-actions', type: 'button', title: 'Actions', 'aria-label': `Actions of ${model.name}`, 'aria-haspopup': 'menu', onclick: ({ detail }) => { if (detail < 2) openMenu(place); } }, draw(icon('dots')));
   const line = el('p', { class: 'overview-count small muted' });
-  const root = el('li', { class: 'overview-place' }, el('div', { class: 'overview-stand' }, stack, more), el('div', { class: 'shelf-line' }), open, line);
-  const place = { root, model, open, row: null, allReady: null, closed: null };
+  const root = el('li', { class: 'overview-place' }, el('div', { class: 'overview-stand' }, stack, more), el('div', { class: 'shelf-line' }), el('div', { class: 'overview-name' }, open, actions), line);
+  const place = { root, model, open, actions, row: null, allReady: null, closed: null };
   place.row = createRow(stack, { closed: () => place.closed?.() });
 
   place.update = (next, options) => {
@@ -147,6 +164,7 @@ function createPlace(model, { boxes, nav }) {
     const text = countText(next, stateOf, textOf), rest = shown.length - chosen.length, sel = selOf(next);
     setText(line, text);
     if (open.disabled !== !sel) open.disabled = !sel;
+    actions.hidden = !next.workload; // the panel does not know it either
     open.title = `${next.kind} ${next.name}`;
     open.setAttribute('aria-label', `${next.name}, ${next.kind}`);
     stack.setAttribute('aria-label', `${next.name}, ${next.kind}, ${text}`);
@@ -177,6 +195,7 @@ function createHelp(boxes, nav) {
     return row;
   }
   function remove(id, row) {
+    passFocus(row.root);
     if (row.box) boxes.stage.remove(row.box);
     row.root.remove();
     rows.delete(id);
@@ -215,18 +234,56 @@ function createHelp(boxes, nav) {
   };
 }
 
-// The gull tells one problem at a time, with its cartoon, and opens the way to solve it.
-function createGuide(nav) {
+// The ring around what the gull points to. It goes away after a moment, or when one of its elements leaves the page.
+function createRing() {
+  let ringed = [], timer = null, id = null;
+  function clear() {
+    clearTimeout(timer);
+    for (const element of ringed) element.classList.remove('overview-ring');
+    ringed = [];
+    id = null;
+  }
+  return {
+    clear,
+    show(nextId, elements) {
+      clear();
+      if (!elements.length) return;
+      ringed = elements;
+      id = nextId;
+      for (const element of elements) element.classList.add('overview-ring');
+      elements[0].scrollIntoView({ block: 'nearest', behavior: motionState() === 'on' ? 'smooth' : 'auto' });
+      timer = setTimeout(clear, POINT_MS);
+    },
+    // shown: the id of the problem in the guide.
+    check(shown) {
+      if (ringed.length && (id !== shown || ringed.some((element) => !element.isConnected || element.closest('[data-leaving]')))) clear();
+    },
+  };
+}
+
+// The gull tells one problem at a time, with its cartoon, and opens the way to solve it. A click on it shows the next one,
+// and point(entry) shows where that is.
+function createGuide(nav, point) {
   const picture = el('div', { class: 'guide-picture' }), title = el('h2', null), text = el('p', null), place = el('span', { class: 'small muted number' });
   const go = el('button', { class: 'button main guide-go', type: 'button', onclick: () => nav.go({ sel: entries.find(({ id }) => id === current).sel, tab: 'summary' }) }, 'Show me what to do');
   const next = el('button', { class: 'button quiet guide-next', type: 'button', onclick: () => step() }, 'Next problem');
   const buttons = el('div', { class: 'guide-buttons' }, go, next, place);
-  const root = el('section', { class: 'guide', 'aria-label': 'Guide' }, picture, el('div', { class: 'guide-says' }, draw(gull(88)), el('div', { class: 'guide-words' }, title, text, buttons)));
-  let entries = [], current = null, drawn = '';
+  const bird = draw(gull(88)), caller = el('button', { class: 'guide-gull', type: 'button', onclick: call }, bird);
+  // Only a click on the gull speaks. The words above also change with new data, and that would be too much to hear.
+  const voice = el('div', { class: 'for-readers', 'aria-live': 'polite' });
+  const root = el('section', { class: 'guide', 'aria-label': 'Guide' }, picture, el('div', { class: 'guide-says' }, caller, el('div', { class: 'guide-words' }, title, text, buttons)), voice);
+  let entries = [], current = null, drawn = '', followed = null, old = false, hop = null;
 
   function step() {
     current = entries[(entries.findIndex(({ id }) => id === current) + 1) % entries.length].id;
     show();
+  }
+  function call() {
+    if (entries.length) step();
+    voice.replaceChildren(el('p', null, entries.length ? `${title.textContent}. ${text.textContent}` : 'All is well. I see no box that needs help.')); // a fresh element: the same words are read again
+    hop?.cancel();
+    hop = motionState() === 'on' && !old ? bird.animate([{ transform: 'none' }, { transform: 'translateY(-8px) rotate(-6deg)', offset: .4 }, { transform: 'scale(1.05, .94)', offset: .75 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' }) : null;
+    point(entries.find(({ id }) => id === current));
   }
   function show() {
     const entry = entries.find(({ id }) => id === current) || entries[0], story = entry?.story || { scene: 'ready', title: 'All is well', text: 'You have nothing to do. When a box needs help, I show you what happened and what to do.' };
@@ -240,14 +297,22 @@ function createGuide(nav) {
     go.hidden = !entry?.sel;
     next.hidden = place.hidden = entries.length < 2;
     setText(place, `${entries.indexOf(entry) + 1} of ${entries.length}`);
+    const name = entries.length > 1 ? 'Show me the next problem' : entry ? 'Show me where it is' : 'Is all well?';
+    if (caller.title === name) return;
+    caller.title = name;
+    caller.setAttribute('aria-label', name);
   }
   return {
     root,
+    current: () => current,
     update(all) { entries = all.filter(({ story }) => story); show(); },
     // The panel has the same cartoon, so this one stops while the panel is open.
-    select(sel, old) {
-      const entry = sel && entries.find((one) => isSame(one.sel, sel));
+    // The guide goes to a new selection once. After that the reader may go on to another problem.
+    select(sel, isOldData) {
+      const entry = sel && !isSame(sel, followed) && entries.find((one) => isSame(one.sel, sel));
+      if (!sel || entry) followed = sel;
       if (entry && entry.id !== current) { current = entry.id; show(); }
+      old = isOldData;
       root.classList.toggle('plays', !sel && !old);
     },
   };
@@ -261,7 +326,7 @@ export function mount(root, ctx) {
   const { store, nav } = ctx, isNews = createNews(store);
   const page = el('div', { class: 'overview' });
   root.append(page);
-  const boxes = createBoxes(page, ctx), help = createHelp(boxes, nav), guide = createGuide(nav);
+  const boxes = createBoxes(page, ctx), help = createHelp(boxes, nav), ring = createRing(), guide = createGuide(nav, pointTo);
   const title = el('h1', null), showAll = el('button', { class: 'button quiet overview-all', type: 'button', hidden: true, onclick: () => { all = !all; update(false); } });
   const waiting = createWaiting(), shelves = el('div', null), systemShelves = el('div', { id: 'overview-system' });
   const systemText = el('span', { class: 'muted' });
@@ -272,9 +337,10 @@ export function mount(root, ctx) {
   page.append(title, guide.root, help.root, showAll, waiting.root, shelves, system, systemShelves, nodes);
 
   const groups = new Map(), troubled = new Map(); // namespace -> its shelf; troubled: see settle()
-  let route = nav.get(), fresh = true, all = false, systemOpen = false, timer = null;
+  let route = nav.get(), fresh = true, all = false, systemOpen = false, timer = null, menuOf = null; // menuOf: the place with the open menu
 
   function dropPlace(group, id, place) {
+    passFocus(place.root);
     boxes.drop(place.row);
     place.root.remove();
     group.places.delete(id);
@@ -287,7 +353,9 @@ export function mount(root, ctx) {
 
   // The last boxes go up before their place goes away. A workload that only moves to the list goes at once.
   function retire(group, id, place, options) {
+    passFocus(place.root);
     boxes.fill(place.row, [], { ...options, live: options.live && !troubled.has(id) });
+    passFocus(place.root); // the menu of a box closed, and gave the focus back to the box
     place.root.setAttribute('data-leaving', '');
     if (!place.row.leaving.size) return dropPlace(group, id, place);
     place.closed = () => {
@@ -305,7 +373,7 @@ export function mount(root, ctx) {
     const group = groups.get(ns), wanted = new Map(cards.filter((card) => !troubled.has(card.id)).map((card) => [card.id, card]));
     for (const [id, place] of group.places) if (!wanted.has(id)) retire(group, id, place, options);
     for (const [id, card] of wanted) {
-      const place = group.places.get(id) || createPlace(card, { boxes, nav });
+      const place = group.places.get(id) || createPlace(card, { boxes, nav, openMenu });
       group.places.set(id, place);
       place.closed = null;
       place.root.removeAttribute('data-leaving');
@@ -333,7 +401,7 @@ export function mount(root, ctx) {
   };
 
   // No problem yet, so it is not in the list. Only the gull tells it, after the problems.
-  const nearEntry = (pod) => ({ id: `near/${pod.id}`, sel: { kind: 'pod', ns: pod.ns, name: pod.name }, story: tellNear(workloadOf(pod, store).name, fullest(pod, store)) });
+  const nearEntry = (pod) => ({ id: `near/${pod.id}`, card: workloadOf(pod, store).id, pod: keyOf(pod), sel: { kind: 'pod', ns: pod.ns, name: pod.name }, story: tellNear(workloadOf(pod, store).name, fullest(pod, store)) });
 
   function updateLines(models, open, lostNodes) {
     const cards = models.filter((model) => model.system).flatMap((model) => model.cards), bad = cards.filter((card) => troubled.has(card.id)).length;
@@ -399,7 +467,32 @@ export function mount(root, ctx) {
       row.cheers = false;
     }
     select();
+    ring.check(guide.current());
+    if (menuOf && (!menuOf.root.isConnected || menuOf.root.hasAttribute('data-leaving'))) ctx.menu.close(); // it went to the list, or away
     fresh = !kinds.pod.syncs;
+  }
+
+  // ---- the gull points, and the menu of a shelf ----
+
+  // The row of the problem and its box. A box that is only nearly full stands on a shelf, or behind its "+25".
+  function placeOf({ id, card = id, pod }) {
+    const row = help.rows.get(card), place = allPlaces().find(({ root: { dataset }, model }) => model.id === card && !('leaving' in dataset));
+    return row ? [row.button, row.slot] : place ? [place.root, place.row.boxes.get(pod)?.slot].filter(Boolean) : [];
+  }
+  function pointTo(entry) {
+    if (!entry) return ring.clear();
+    if (!placeOf(entry).length) { // behind "Show all", or on a closed shelf of the system
+      if (entry.card && !troubled.has(entry.card)) systemOpen = true; else all = true;
+      update(false);
+    }
+    return ring.show(entry.id, placeOf(entry));
+  }
+
+  function openMenu(place) {
+    const { id, uid, name } = place.model.workload, sel = selOf(place.model);
+    const read = () => { const now = store.workloads.get(id); return now?.uid === uid ? now : null; };
+    ctx.menu.open({ anchor: place.actions, title: name, items: () => shelfItems(ctx, sel, read), onClose: () => { menuOf = null; } });
+    if (ctx.menu.isOpen()) menuOf = place; // a second click closes it
   }
 
   const allPlaces = () => [...groups.values()].flatMap((group) => [...group.places.values()]);
@@ -419,6 +512,7 @@ export function mount(root, ctx) {
     route = next;
     if (other) { fresh = true; all = false; update(false); } else select();
   });
+  page.addEventListener('click', ring.clear, true); // before the gull makes a new one
   isNews();
   update(false);
   return {
@@ -427,6 +521,6 @@ export function mount(root, ctx) {
       row?.focus();
       return Boolean(row) || focusFirstBox(page);
     },
-    destroy() { offStore(); offNav(); clearTimeout(timer); waiting.destroy(); boxes.destroy(); },
+    destroy() { offStore(); offNav(); clearTimeout(timer); ring.clear(); if (menuOf) ctx.menu.close(); waiting.destroy(); boxes.destroy(); },
   };
 }

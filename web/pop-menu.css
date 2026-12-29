@@ -1,0 +1,15 @@
+/* The menu of a box and of a shelf. */
+.pop-menu { width: max-content; min-width: 200px; max-width: min(320px, calc(100vw - 16px)); padding: 6px; }
+.pop-menu-title { padding: 6px 10px 8px; margin-bottom: 6px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.pop-menu-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: var(--control); padding: 8px 10px; border-radius: 8px; }
+.pop-menu-item:hover, .pop-menu-item:focus { background: var(--pick); }
+.pop-menu-item:focus-visible { outline-offset: -3px; }
+.pop-menu-icon, .pop-menu-lock { flex: none; width: 16px; padding-top: 2px; }
+.pop-menu-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pop-menu-reason { display: block; }
+.pop-menu-danger { color: var(--bad-t); }
+.pop-menu-item[aria-disabled=true] { color: var(--muted); cursor: default; }
+
+/* The box with the open menu stands a little forward. */
+.boxes-pod { transition: translate .14s, scale .14s; }
+.boxes-pod[aria-expanded=true] { z-index: 3; translate: 0 -3px; scale: 1.1; }

@@ -16,6 +16,7 @@ const KEYS = [
   [['c'], 'Choose a cluster'], [['n'], 'Choose a namespace'],
   [['j', 'k'], 'Next and previous row. The arrows do the same'],
   [['Enter'], 'Open'],
+  [['m'], 'The menu of a box. A click or the right button does the same'],
   [['s', 'l', 'v'], 'In the details: Summary, Logs, Events'],
   [['Esc'], 'Close, then clear the search'],
   [['?'], 'This help'],
@@ -49,6 +50,9 @@ export function mount(root, { nav, focusFirst }, topbar) {
     return activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   }
 
+  // The same as the menu key. False if the thing with the focus has no menu.
+  const openMenu = () => !document.activeElement.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+
   function onLetter(key) {
     const isSecond = performance.now() - firstKey < SECOND_KEY_MS, { sel } = nav.get(), bar = topbar();
     firstKey = -Infinity;
@@ -61,6 +65,7 @@ export function mount(root, { nav, focusFirst }, topbar) {
     else if (key === 'n') bar.openNamespaces();
     else if (key === 'j') walk('ArrowDown');
     else if (key === 'k') walk('ArrowUp');
+    else if (key === 'm') return openMenu();
     else if (sel && TAB_KEYS[key]) nav.go({ tab: TAB_KEYS[key] });
     else return false;
     return true;

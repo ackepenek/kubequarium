@@ -155,7 +155,8 @@ var allowed = regexp.MustCompile(strings.NewReplacer("NAME", `[a-z0-9][a-z0-9.-]
 		`|api/v1/(NS/)?(pods|events|services)` +
 		`|api/v1/NS/pods/NAME(/log)?` +
 		`|apis/apps/v1/(NS/)?(deployments|statefulsets|daemonsets)` +
-		`|apis/apps/v1/NS/(deployments|statefulsets)/NAME` +
+		`|apis/apps/v1/NS/(deployments|statefulsets|daemonsets)/NAME` +
+		`|apis/apps/v1/NS/(replicasets|controllerrevisions)` +
 		`|apis/batch/v1/(NS/)?(jobs|cronjobs)` +
 		`|apis/metrics\.k8s\.io/v1beta1/((NS/)?pods|nodes)` +
 		`)$`))

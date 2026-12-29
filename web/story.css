@@ -102,6 +102,8 @@
 /* THE GUIDE on the overview: the picture on the left, the gull and its words on the right */
 .guide { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); align-items: center; gap: 28px; margin: 4px 0 16px; padding: 12px 24px 12px 16px; border-radius: 16px; background: var(--bg); }
 .guide-says { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 0 14px; }
+.guide-gull { display: block; border-radius: 16px; }
+.guide-gull:hover { background: var(--pick); }
 .guide-words { display: grid; gap: 6px; padding: 14px 18px 16px; border-radius: 16px 16px 16px 4px; background: var(--surface); border: 1px solid var(--line); }
 .guide-words h2 { font: 700 18px/24px var(--heading); overflow-wrap: anywhere; }
 .guide-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }

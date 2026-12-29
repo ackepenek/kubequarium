@@ -22,10 +22,19 @@ function isScaled(w, replicas) {
   return w.kind === 'StatefulSet' ? w.replicas === replicas && w.available === replicas : isFinished.Deployment(w);
 }
 
+// Nothing has to run for this. The workload shows it, or it does not.
+function judgePause(paused, { generation }, object) {
+  if (!object) return 'unclear';
+  if (object.generation < generation) return 'waiting';
+  if (object.paused === paused) return 'done';
+  return generation === null || object.generation > generation ? 'unclear' : 'waiting';
+}
+
 // object is the workload, or the pod of a "delete", as the browser knows it now. null: it is gone.
 // Returns 'waiting', 'running', 'done', 'stuck', 'unclear' or 'ondelete'.
 export function judge(action, result, object) {
   if (action.verb === 'delete') return object && (!action.uid || object.uid === action.uid) ? 'running' : 'done';
+  if (action.verb === 'pause' || action.verb === 'resume') return judgePause(action.verb === 'pause', result, object);
   if (!object || result.generation === null || object.generation > result.generation) return 'unclear';
   if (object.generation < result.generation || object.observedGeneration < object.generation) return 'waiting';
   if (object.conditions.some((c) => c.type === 'Progressing' && c.status === 'False')) return 'stuck';
@@ -79,11 +88,11 @@ function scaling(w, replicas) {
   return w.replicas > replicas ? `Scaling: ${w.replicas} pods now, ${replicas} wanted` : `Scaling: ${w.ready} of ${replicas} ready`;
 }
 
-function restarting(w) {
+function replacing(w, what) {
   const wanted = Math.max(0, w.desired - w.partition);
   // Kubernetes does not count new pods that are ready. Old ones may be ready, so this is the number that is sure.
   const ready = Math.max(0, w.available - Math.max(0, w.replicas - w.updated));
-  return `Restarting: ${Math.min(ready, wanted)} of ${wanted} new pods ready`;
+  return `${what}: ${Math.min(ready, wanted)} of ${wanted} new pods ready`;
 }
 
 // id of a workload or a pod. Returns { text, tone, done } or null if nothing runs.
@@ -99,5 +108,5 @@ export function progress(id, store, now = Date.now()) {
   if (now - since >= LONG_MS) return say('This takes long. See the pods.', 'warn');
   if (verdict === 'waiting') return say('Waiting for Kubernetes', 'wait');
   if (action.verb === 'delete') return say(object.phase === 'Terminating' ? 'The pod is leaving' : 'Waiting for Kubernetes', 'wait');
-  return say(action.verb === 'scale' ? scaling(object, action.replicas) : restarting(object), 'wait');
+  return say(action.verb === 'scale' ? scaling(object, action.replicas) : replacing(object, action.verb === 'rollback' ? 'Going back' : 'Restarting'), 'wait');
 }

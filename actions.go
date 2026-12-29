@@ -12,13 +12,14 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 const (
@@ -82,7 +83,12 @@ func (k *kube) act(w http.ResponseWriter, r *http.Request) (*int64, *apiProblem)
 	// It goes on when the tab is closed: a half sent change has an unknown result.
 	ctx, stop := context.WithTimeout(context.WithoutCancel(r.Context()), writeTimeout)
 	defer stop()
-	generation, err := k.send(ctx, name, server, c)
+	var generation *int64
+	if a.Verb == "rollback" {
+		generation, err = k.rollback(ctx, name, server, a, c)
+	} else {
+		generation, err = k.send(ctx, name, server, c)
+	}
 	if err != nil {
 		problem := explainWrite(err)
 		log.Printf("change in %q: %s: %s: %q", name, c.title, problem.Code, problem.Message)
@@ -92,23 +98,31 @@ func (k *kube) act(w http.ResponseWriter, r *http.Request) (*int64, *apiProblem)
 	return generation, nil
 }
 
-// change is one request to Kubernetes. Only newChange makes it, and nothing of its body comes from the
-// browser except the checked number of replicas and the uid.
+// change is one request to Kubernetes. Only newChange makes it, and rollback adds the body of its own verb.
+// Nothing of the body comes from the browser except the checked number of replicas, the uid and the generation.
 type change struct {
 	title, method, path, contentType string
 	body                             []byte
 }
 
 func newChange(a apiAction, now time.Time) (*change, error) {
-	if len(validation.IsDNS1123Label(a.NS)) > 0 || len(validation.IsDNS1123Subdomain(a.Name)) > 0 {
+	if !validNames(a.NS, a.Name) {
 		return nil, errors.New("the namespace or the name is not valid")
 	}
-	if (a.Replicas != nil) != (a.Verb == "scale") || (a.UID != "") != (a.Verb == "delete") {
+	if a.Verb == "rollback" {
+		if a.Revision <= 0 || a.Generation <= 0 || a.UID == "" || a.Replicas != nil {
+			return nil, errors.New("a rollback needs revision, uid and generation, and nothing else")
+		}
+	} else if a.Revision != 0 || a.Generation != 0 {
+		return nil, errors.New("revision and generation belong to rollback")
+	} else if (a.Replicas != nil) != (a.Verb == "scale") || (a.UID != "") != (a.Verb == "delete") {
 		return nil, errors.New("replicas belongs to scale and uid to delete, and both are needed there")
 	}
 	resource := map[string]string{
 		"scale Deployment": "deployments", "scale StatefulSet": "statefulsets",
 		"restart Deployment": "deployments", "restart StatefulSet": "statefulsets", "restart DaemonSet": "daemonsets",
+		"rollback Deployment": "deployments", "rollback StatefulSet": "statefulsets", "rollback DaemonSet": "daemonsets",
+		"pause Deployment": "deployments", "resume Deployment": "deployments",
 		"delete Pod": "pods",
 	}[a.Verb+" "+a.Kind]
 	if resource == "" {
@@ -117,7 +131,6 @@ func newChange(a apiAction, now time.Time) (*change, error) {
 
 	c := &change{title: fmt.Sprintf("%s %s %s/%s", a.Verb, a.Kind, a.NS, a.Name), method: http.MethodPatch}
 	c.path = fmt.Sprintf("/apis/apps/v1/namespaces/%s/%s/%s", a.NS, resource, a.Name)
-	type object = map[string]any
 	var body object
 	switch a.Verb {
 	case "scale":
@@ -132,6 +145,13 @@ func newChange(a apiAction, now time.Time) (*change, error) {
 		c.contentType = string(types.StrategicMergePatchType)
 		annotations := object{"kubectl.kubernetes.io/restartedAt": now.Format(time.RFC3339)}
 		body = object{"spec": object{"template": object{"metadata": object{"annotations": annotations}}}}
+	case "pause", "resume":
+		c.contentType = string(types.MergePatchType)
+		body = object{"spec": object{"paused": a.Verb == "pause"}}
+	case "rollback":
+		c.title += fmt.Sprintf(" to revision %d", a.Revision)
+		c.contentType = string(types.JSONPatchType)
+		return c, nil // the body needs the cluster, see rollback
 	case "delete":
 		c.method, c.contentType = http.MethodDelete, "application/json"
 		c.path = fmt.Sprintf("/api/v1/namespaces/%s/pods/%s", a.NS, a.Name)
@@ -141,6 +161,94 @@ func newChange(a apiAction, now time.Time) (*change, error) {
 	var err error
 	c.body, err = json.Marshal(body)
 	return c, err
+}
+
+// rollback puts the template of an old revision back, if the workload is still what the user saw.
+func (k *kube) rollback(ctx context.Context, name string, server *url.URL, a apiAction, c *change) (*int64, error) {
+	conflict := &apiProblem{Code: "conflict", Message: "the workload has changed since you opened it"}
+	invalid := func(message string) (*int64, error) { return nil, &apiProblem{Code: "invalid", Message: message} }
+	// It reads from the server that gets the change, also when the kubeconfig is different now.
+	client, err := k.open(name, func(next http.RoundTripper, _ *url.URL) http.RoundTripper { return readOnly{next, server} })
+	if err != nil {
+		return nil, err
+	}
+	now, err := readWorkload(ctx, client, a.Kind, a.NS, a.Name)
+	if err != nil {
+		return nil, err
+	}
+	if string(now.Metadata.UID) != a.UID || now.Metadata.Generation != a.Generation {
+		return nil, conflict
+	}
+	if now.Spec.Paused {
+		return invalid("the rollout is paused, resume it first")
+	}
+	revisions, err := readRevisions(ctx, client, a.Kind, a.NS, now)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(revisions, func(r rawRevision) bool { return r.number == a.Revision })
+	if i < 0 {
+		return nil, &apiProblem{Code: "gone", Message: fmt.Sprintf("revision %d is not there any more", a.Revision)}
+	}
+	if len(diffTemplates(now.Spec.Template, revisions[i].template)) == 0 {
+		return invalid(fmt.Sprintf("the workload is already equal to revision %d", a.Revision))
+	}
+	if c.body, err = json.Marshal(rollbackPatch(a, now, revisions[i])); err != nil {
+		return nil, err
+	}
+
+	generation, err := k.send(ctx, name, server, c)
+	var status apierrors.APIStatus
+	if !errors.As(err, &status) || status.Status().Code != http.StatusUnprocessableEntity {
+		return generation, err
+	}
+	// Kubernetes answers 422 for a failed test and also for a bad template. Only the workload can tell which one it was.
+	after, readErr := readWorkload(ctx, client, a.Kind, a.NS, a.Name)
+	if apierrors.IsNotFound(readErr) {
+		return nil, readErr
+	}
+	if readErr == nil && (after.Metadata.UID != now.Metadata.UID || after.Metadata.Generation != now.Metadata.Generation ||
+		after.Metadata.Annotations[causeKey] != now.Metadata.Annotations[causeKey] ||
+		(after.Metadata.Annotations == nil) != (now.Metadata.Annotations == nil)) {
+		return nil, conflict
+	}
+	return nil, withoutValues(status.Status())
+}
+
+// withoutValues keeps where the problem is. The message of Kubernetes can quote the template, with its environment values.
+func withoutValues(status metav1.Status) error {
+	text := "Kubernetes does not accept this revision"
+	if status.Details != nil {
+		for i, cause := range status.Details.Causes {
+			text += map[bool]string{true: ": ", false: ", "}[i == 0] + fmt.Sprintf("%s (%s)", cause.Field, cause.Type)
+		}
+	}
+	return errors.New(text)
+}
+
+func rollbackPatch(a apiAction, now *rawWorkload, to rawRevision) []object {
+	patch := []object{
+		{"op": "test", "path": "/metadata/uid", "value": a.UID},
+		{"op": "test", "path": "/metadata/generation", "value": a.Generation},
+		{"op": "replace", "path": "/spec/template", "value": to.template},
+	}
+	if a.Kind != "Deployment" {
+		return patch
+	}
+	const path = "/metadata/annotations/kubernetes.io~1change-cause" // "~1" is a "/" in a JSON pointer
+	cause, has := to.meta.Annotations[causeKey]
+	_, had := now.Metadata.Annotations[causeKey]
+	switch {
+	case has && now.Metadata.Annotations == nil:
+		// A new annotation does not change the generation, so without this test "add" could remove one.
+		patch = append(patch, object{"op": "test", "path": "/metadata/annotations", "value": nil},
+			object{"op": "add", "path": "/metadata/annotations", "value": object{causeKey: cause}})
+	case has:
+		patch = append(patch, object{"op": "add", "path": path, "value": cause})
+	case had:
+		patch = append(patch, object{"op": "remove", "path": path})
+	}
+	return patch
 }
 
 // send returns the generation of the workload, or nil if there is none or it is not known.
@@ -181,7 +289,14 @@ func (k *kube) send(ctx context.Context, name string, server *url.URL, c *change
 	return object.Metadata.Generation, nil
 }
 
+// Error makes a problem an error, for the checks that find one before the cluster does.
+func (p *apiProblem) Error() string { return p.Message }
+
 func explainWrite(err error) *apiProblem {
+	var problem *apiProblem
+	if errors.As(err, &problem) {
+		return problem
+	}
 	e := explainError(err)
 	switch {
 	case apierrors.IsNotFound(err):

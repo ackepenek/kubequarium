@@ -123,3 +123,23 @@ test('close() does not stop a change that is on its way', async () => {
   reply(answer(200, { ok: true, generation: 2 }));
   assert.deepEqual(await asked, { ok: true, generation: 2 });
 });
+
+const HISTORY = { uid: 'u', generation: 4, more: false, revisions: [] }, DB = { kind: 'StatefulSet', ns: 'shop', name: 'db' };
+
+test('the history is read with one GET', async () => {
+  const { source, calls } = live({ fetch: async () => answer(200, HISTORY) });
+  assert.deepEqual(await source.history(DB), { ok: true, history: HISTORY });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, '/api/history?context=my+cluster&kind=StatefulSet&ns=shop&name=db');
+  assert.equal(calls[0].method, undefined);
+});
+
+test('the history never throws, and does not wait for ever', async () => {
+  const ask = (fetch) => live({ fetch }).source.history(DB);
+  assert.deepEqual(await ask(async () => answer(403, { code: 'forbidden', message: 'm' })), { ok: false, code: 'forbidden', message: 'm' });
+  for (const lost of [async () => answer(200, 'half a'), async () => answer(200, { ok: true }), async () => { throw new TypeError('Failed to fetch'); }]) assert.equal((await ask(lost)).code, 'timeout');
+  const { source, calls, run } = live({ fetch: () => new Promise(() => {}) }), asked = source.history(DB);
+  run(15_000);
+  assert.deepEqual(await asked, { ok: false, code: 'timeout', message: '' });
+  assert.equal(calls[0].signal.aborted, true);
+});

@@ -6,6 +6,7 @@ import { didStep, messageText, nearMessage, stepNow, stepsOf, tell, tellNear } f
 import { icon } from './icons.js';
 import { bang, canOpen, longKindLabel, podsText, selOf, servicePods } from './lists-columns.js';
 import { isProblem, nodeState, podsOf, podsOfService, podState, servicesOf, STATES, workloadOf, worst } from './state.js';
+import { rolloutBox } from './rollout-view.js';
 import { gaugeBar } from './scene-art.js';
 import { gull, scene } from './story-art.js';
 import { age, bytes, copy, draw, el, longName, stateLabel, toast } from './ui.js';
@@ -240,10 +241,11 @@ function workloadSummary(workload, env) {
   const { store, now } = env, pods = podsOf(workload.id, store), { kind } = workload;
   const states = pods.map((pod) => podState(pod, now, store)), first = worst(states);
   const trouble = first && isProblem(first) ? pods[states.indexOf(first)] : null;
-  const count = podsText(workload, env), runs = kind === 'Job' || kind === 'CronJob';
+  const live = rolloutBox(workload, env), count = podsText(workload, env), runs = kind === 'Job' || kind === 'CronJob';
   return [
     trouble && problemBox(trouble, env, states.filter(isProblem).length),
-    workload.paused && el('p', { class: 'panel-note', 'data-key': 'paused' }, `This ${kind.toLowerCase()} is paused. Changes wait until somebody resumes it.`),
+    live,
+    workload.paused && !live && el('p', { class: 'panel-note', 'data-key': 'paused' }, `This ${kind.toLowerCase()} is paused. Changes wait until somebody resumes it.`),
     facts(
       (kind !== 'CronJob' || workload.active || workload.suspended) && fact(runs ? 'State' : 'Pods', el('span', { class: count.tone && `tone-${count.tone}` }, count.text)),
       !runs && fact('Updated', `${workload.updated} of ${workload.desired}`),
@@ -316,5 +318,6 @@ export function actionsOf(kind, object) {
   }
   const scale = { text: 'Scale', reason: '', action: { verb: 'scale', kind, ns, name, replicas: object.desired } };
   const restart = { text: 'Restart', reason: object.paused ? `This ${kind.toLowerCase()} is paused.` : '', action: { verb: 'restart', kind, ns, name } };
-  return { Deployment: [scale, restart], StatefulSet: [scale, restart], DaemonSet: [restart] }[kind] || [];
+  const pause = { text: object.paused ? 'Resume' : 'Pause', reason: '', action: { verb: object.paused ? 'resume' : 'pause', kind, ns, name } };
+  return { Deployment: [scale, restart, pause], StatefulSet: [scale, restart], DaemonSet: [restart] }[kind] || [];
 }

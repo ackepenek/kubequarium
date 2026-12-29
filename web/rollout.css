@@ -1,0 +1,8 @@
+/* The live rollout in the panel. Class names start with "rollout-". The moves are in motion.js. */
+.rollout-group { display: grid; gap: 4px; }
+.rollout-boxes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 32px; }
+.rollout-more { padding: 0 4px; }
+/* The same places as in motion.js: the panel takes away what a move writes on the drawing. */
+.rollout-pod .all, .rollout-pod .mv { transform-origin: 24px 40px; }
+.rollout-pod[data-state=noroom] .mv { transform-origin: 24px 0; }
+.rollout-pod .ey { transform-origin: 24px 27px; }

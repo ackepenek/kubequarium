@@ -114,3 +114,27 @@ test('texts without an end: OnDelete and a change that cannot be followed', () =
   assert.equal(progress(daemon.id, store, 60_000), null);
   store.clear();
 });
+
+test('going back is followed like a restart, with its own words', () => {
+  const old = make('Deployment', { generation: 1, observedGeneration: 1 }), { store, set } = storeWith('workload', old, 'Deployment');
+  const action = { verb: 'rollback', kind: 'Deployment', ns: 'shop', name: 'web', revision: 1, uid: old.uid, generation: 1 };
+  track(action, RESULT, 0);
+  assert.equal(progress(old.id, store, 0).text, 'Waiting for Kubernetes');
+  set(make('Deployment', { replicas: 4, updated: 2, available: 3 }));
+  assert.deepEqual(progress(old.id, store, 1), { text: 'Going back: 1 of 3 new pods ready', tone: 'wait', done: false });
+  set(make('Deployment'));
+  assert.equal(progress(old.id, store, 2).text, 'Done');
+  assert.equal(judge(action, RESULT, make('DaemonSet', { strategy: 'OnDelete' })), 'ondelete');
+  assert.equal(judge(action, RESULT, make('Deployment', { conditions: [{ type: 'Progressing', status: 'False' }] })), 'stuck');
+  store.clear();
+});
+
+test('pause and resume are done when the workload shows it, also in the middle of a rollout', () => {
+  const half = (changes) => make('Deployment', { updated: 1, replicas: 4, ...changes });
+  for (const [verb, paused] of [['pause', true], ['resume', false]]) {
+    assert.equal(judge({ verb }, RESULT, half({ paused: !paused, generation: 1 })), 'waiting');
+    assert.equal(judge({ verb }, RESULT, half({ paused })), 'done');
+    assert.equal(judge({ verb }, RESULT, half({ paused: !paused, generation: 3 })), 'unclear', 'somebody else changed it back');
+    assert.equal(judge({ verb }, RESULT, null), 'unclear');
+  }
+});

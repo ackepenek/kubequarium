@@ -42,6 +42,30 @@ export function createLiveSource(context, {
     return stop;
   }
 
+  // Sends one request and never throws. read(body) makes the result of a good answer, or null if it is not one.
+  async function ask(url, request, read) {
+    const lost = { ok: false, code: 'timeout', message: '' };
+    const abort = new AbortController();
+    let timer;
+    const tooLate = new Promise((resolve) => { timer = later(() => { resolve(lost); abort.abort(); }, ANSWER_MS); });
+    const answer = async () => {
+      const response = await fetch(url, { ...request, signal: abort.signal });
+      const text = await response.text();
+      let body = null;
+      try { body = JSON.parse(text); } catch { /* not from our code */ }
+      if (response.ok) return read(body) || lost;
+      if (body?.code) return { ok: false, code: body.code, message: body.message || '' };
+      return response.status < 500 ? { ok: false, code: 'invalid', message: text.trim().slice(0, 200) || `HTTP ${response.status}` } : lost;
+    };
+    try {
+      return await Promise.race([answer(), tooLate]);
+    } catch {
+      return lost;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   return {
     name: context,
     demo: false,
@@ -68,31 +92,12 @@ export function createLiveSource(context, {
     },
 
     // One try only. If the answer gets lost, nobody knows if the change happened: that is always "timeout".
-    async act(action) {
-      const lost = { ok: false, code: 'timeout', message: '' };
-      const abort = new AbortController();
-      let timer;
-      const tooLate = new Promise((resolve) => { timer = later(() => { resolve(lost); abort.abort(); }, ANSWER_MS); });
-      const answer = async () => {
-        const response = await fetch(address('action'), {
-          method: 'POST', signal: abort.signal, body: JSON.stringify(action),
-          headers: { 'Content-Type': 'application/json', 'X-Kubequarium-Key': key() },
-        });
-        const text = await response.text();
-        let body = null;
-        try { body = JSON.parse(text); } catch { /* not from our action code */ }
-        if (response.ok) return body?.ok ? { ok: true, generation: body.generation ?? null } : lost;
-        if (body?.code) return { ok: false, code: body.code, message: body.message || '' };
-        return response.status < 500 ? { ok: false, code: 'invalid', message: text.trim().slice(0, 200) || `HTTP ${response.status}` } : lost;
-      };
-      try {
-        return await Promise.race([answer(), tooLate]);
-      } catch {
-        return lost;
-      } finally {
-        clearTimeout(timer);
-      }
-    },
+    act: (action) => ask(address('action'), {
+      method: 'POST', body: JSON.stringify(action), headers: { 'Content-Type': 'application/json', 'X-Kubequarium-Key': key() },
+    }, (body) => (body?.ok ? { ok: true, generation: body.generation ?? null } : null)),
+
+    history: ({ kind, ns: objectNs, name }) => ask(address('history', { kind, ns: objectNs, name }), {},
+      (body) => (Array.isArray(body?.revisions) ? { ok: true, history: body } : null)),
 
     // A change that is already on its way still gets its answer.
     close() { [...stops].forEach((stop) => stop()); },

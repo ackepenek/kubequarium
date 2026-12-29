@@ -90,7 +90,8 @@ test('the panel gives complete actions, and the reason when one is not possible'
   assert.equal(actionsOf('Pod', { ...pod, ownerKind: 'Node' })[0].reason, 'The node manages this pod.');
   assert.equal(actionsOf('Pod', { ...pod, phase: 'Terminating' })[0].reason, 'It is already leaving.');
   const verbs = (kind, changes) => actionsOf(kind, makeWorkload(kind, 'shop', 'x', changes)).map(({ action, reason }) => action.verb + reason);
-  assert.deepEqual(verbs('Deployment', { paused: true }), ['scale', 'restartThis deployment is paused.']);
+  assert.deepEqual(verbs('Deployment', { paused: true }), ['scale', 'restartThis deployment is paused.', 'resume']);
+  assert.deepEqual(verbs('Deployment'), ['scale', 'restart', 'pause']);
   assert.deepEqual(verbs('StatefulSet'), ['scale', 'restart']);
   assert.deepEqual(verbs('DaemonSet'), ['restart']);
   assert.deepEqual(verbs('Job'), []);

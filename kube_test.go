@@ -191,6 +191,15 @@ func TestReadOnly(t *testing.T) {
 		{"GET", "", "/apis/apps/v1/namespaces/shop/daemonsets", true},
 		{"GET", "", "/apis/apps/v1/namespaces/shop/deployments/web", true},
 		{"GET", "", "/apis/apps/v1/namespaces/shop/statefulsets/db", true},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/daemonsets/agent", true},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/replicasets", true},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/controllerrevisions", true},
+		{"GET", "", "/apis/apps/v1/replicasets", false},
+		{"GET", "", "/apis/apps/v1/controllerrevisions", false},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/replicasets/web-abc", false},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/controllerrevisions/db-abc", false},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/daemonsets/agent/status", false},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/daemonsets/a%2Fb", false},
 		{"GET", "", "/apis/batch/v1/jobs", true},
 		{"GET", "", "/apis/batch/v1/namespaces/shop/cronjobs", true},
 		{"GET", "", "/apis/metrics.k8s.io/v1beta1/pods", true},
@@ -227,6 +236,8 @@ func TestReadOnly(t *testing.T) {
 		{"DELETE", "", "/api/v1/namespaces/shop/pods/web-1", false},
 		{"PATCH", "", "/apis/apps/v1/namespaces/shop/deployments/web", false},
 		{"PATCH", "", "/apis/apps/v1/namespaces/shop/deployments/web/scale", false},
+		{"PATCH", "", "/apis/apps/v1/namespaces/shop/daemonsets/agent", false},
+		{"DELETE", "", "/apis/apps/v1/namespaces/shop/replicasets", false},
 	} {
 		next := &countTrips{}
 		r := httptest.NewRequest(c.method, "https://cluster"+c.path, nil)
@@ -625,6 +636,9 @@ func TestClusterFile(t *testing.T) {
 				path := root + resource
 				if resource == "pods/log" {
 					path = root + "namespaces/shop/pods/web-1/log"
+				}
+				if resource == "replicasets" || resource == "controllerrevisions" {
+					path = root + "namespaces/shop/" + resource // never in all namespaces
 				}
 				if !allowed.MatchString(path) {
 					t.Errorf("the role allows %s, but the program does not use it", path)

@@ -5,7 +5,14 @@
   },
   "message": { "kind": "workload", "type": "ERROR", "object": { "code": "forbidden", "text": "jobs is forbidden" }, "source": "Job" },
   "logLine": { "container": "app", "time": "2026-01-02T03:04:05.123Z", "line": "", "note": "the last run", "code": "other", "end": { "exitCode": 3 } },
-  "action": { "verb": "scale", "kind": "Deployment", "ns": "shop", "name": "web", "replicas": 0, "uid": "u1" },
+  "action": { "verb": "scale", "kind": "Deployment", "ns": "shop", "name": "web", "replicas": 0, "uid": "u1", "revision": 2, "generation": 4 },
+  "history": {
+    "uid": "u2", "generation": 4, "more": false,
+    "revisions": [{
+      "revision": 2, "name": "web-abc", "hash": "abc", "created": "2026-01-02T03:04:05Z", "current": true, "cause": "new image", "images": ["web:2"],
+      "changes": [{ "what": "image", "op": "changed", "container": "app", "name": "", "from": "web:1", "to": "web:2" }], "undo": []
+    }]
+  },
   "result": { "ok": true, "generation": 4 },
   "problem": { "code": "readonly", "message": "read-only" },
   "pod": {
@@ -22,7 +29,7 @@
   "workload": {
     "id": "Deployment/shop/web", "uid": "u2", "kind": "Deployment", "ns": "shop", "name": "web", "created": "2026-01-02T03:04:05Z",
     "desired": 3, "ready": 2, "updated": 3, "available": 2, "replicas": 3, "partition": 0, "generation": 4, "observedGeneration": 4,
-    "paused": false, "suspended": false, "strategy": "RollingUpdate", "schedule": "", "lastRun": null, "active": 0, "succeeded": 0, "failed": 0,
+    "updateHash": "abc", "paused": false, "suspended": false, "strategy": "RollingUpdate", "schedule": "", "lastRun": null, "active": 0, "succeeded": 0, "failed": 0,
     "owner": "", "images": ["web:1"], "selector": {}, "conditions": []
   },
   "service": {

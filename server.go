@@ -22,6 +22,7 @@ func newHandler(k *kube, page []byte) (http.Handler, error) {
 	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, _ *http.Request) { sendJSON(w, http.StatusOK, k.info()) })
 	mux.HandleFunc("GET /api/watch", stream(k.watch))
 	mux.HandleFunc("GET /api/log", stream(k.log))
+	mux.HandleFunc("GET /api/history", k.history)
 	mux.HandleFunc("POST /api/action", k.action)
 
 	return localOnly(mux), nil

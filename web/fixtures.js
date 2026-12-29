@@ -3,7 +3,7 @@
 
 const DAY = 86400;
 export const USAGE_MS = 5000; // the real one comes every 15 s
-const APP = 'app';
+const APP = 'app', IMAGE = 'registry.example/app:1.4.0';
 
 // Complete objects of the contract (9.4). `changes` wins over the defaults.
 export const makeContainer = (changes = {}) => ({
@@ -22,7 +22,7 @@ export function makePod(ns, name, changes = {}) {
 
 export const makeWorkload = (kind, ns, name, changes = {}) => ({
   id: `${kind}/${ns}/${name}`, uid: `uid-${kind}-${ns}-${name}`, kind, ns, name, created: null, desired: 0, ready: 0, updated: 0, available: 0, replicas: 0,
-  partition: 0, generation: 1, observedGeneration: 1, paused: false, suspended: false, strategy: '', schedule: '', lastRun: null,
+  partition: 0, generation: 1, observedGeneration: 1, updateHash: '', paused: false, suspended: false, strategy: '', schedule: '', lastRun: null,
   active: 0, succeeded: 0, failed: 0, owner: '', images: ['registry.example/app:1.4.0'], selector: { app: name }, conditions: [], ...changes,
 });
 
@@ -39,6 +39,75 @@ export const makeNode = (name, changes = {}) => ({
 const makeEvent = (kind, ns, name, reason, message, changes = {}) => ({
   id: `${ns || 'default'}/${name}.${reason}`, warning: true, reason, message, count: 1, time: null, ns, kind, name, ...changes,
 });
+
+// ---- revisions, for both pretend clusters ----
+
+// A pod template, as far as they know it.
+export const makeTemplate = (name, changes = {}) => ({ image: `registry.example/${name}:1.4.0`, env: ['PORT'], memLimitMi: 256, memRequestMi: 128, restartedAt: '', ...changes });
+
+function hashOf(text) {
+  let n = 5381;
+  for (const letter of text) n = (n * 33 ^ letter.charCodeAt(0)) >>> 0;
+  return n.toString(36).padStart(6, '0').slice(-6);
+}
+const memory = (mi) => (mi % 1024 ? `${mi}Mi` : `${mi / 1024}Gi`);
+
+// What is different in `next`, as apiChange. Of the environment only the names, as in the real program.
+function changesOf(before, next) {
+  const change = (what, name, from = '', to = '', op = 'changed', container = APP) => ({ what, op, container, name, from, to });
+  return [
+    before.image !== next.image && change('image', '', before.image, next.image),
+    ...next.env.filter((name) => !before.env.includes(name)).map((name) => change('env', name, '', '', 'added')),
+    ...before.env.filter((name) => !next.env.includes(name)).map((name) => change('env', name, '', '', 'removed')),
+    ...[['memory limit', 'memLimitMi'], ['memory request', 'memRequestMi']].map(([name, key]) => before[key] !== next[key] && change('resources', name, memory(before[key]), memory(next[key]))),
+    before.restartedAt !== next.restartedAt && change('restart', '', '', '', !before.restartedAt ? 'added' : next.restartedAt ? 'changed' : 'removed', ''),
+  ].filter(Boolean);
+}
+
+// A StatefulSet writes the whole name of the revision on its pods.
+const labelHash = (kind, name, hash) => (kind === 'StatefulSet' ? `${name}-${hash}` : hash);
+const HASH_LABEL = { Deployment: 'pod-template-hash', StatefulSet: 'controller-revision-hash', DaemonSet: 'controller-revision-hash' };
+export const hashLabels = (kind, name, { hash }) => ({ [HASH_LABEL[kind]]: labelHash(kind, name, hash) });
+// What the workload says about its new pods. A DaemonSet never says it, and a paused Deployment does not either.
+export const updateHashOf = ({ kind, name, paused }, { hash }) => (kind === 'DaemonSet' || paused ? '' : labelHash(kind, name, hash));
+
+const KEPT = 11; // the revision of now and 10 old ones
+
+// All revisions of one workload, the newest first. As in Kubernetes a template that comes back keeps its hash and gets a new number.
+export function createRevisions(kind, name) {
+  let list = [];
+  return {
+    get now() { return list[0]; },
+    find: (test) => list.find(test), // the newest one
+    // fault: what is wrong with its pods, only for the demo.
+    add(template, created, { cause = '', fault = null } = {}) {
+      const hash = hashOf(`${name} ${JSON.stringify(template)}`), known = list.find((r) => r.hash === hash);
+      if (known && known === list[0]) return Object.assign(known, { fault });
+      const revision = (list[0]?.revision || 0) + 1, next = known ? Object.assign(known, { revision, fault }) : { revision, hash, created, cause, template, fault };
+      list = [next, ...list.filter((r) => r !== next)].slice(0, KEPT);
+      return next;
+    },
+    // apiHistory
+    history: ({ uid, generation }) => ({
+      uid, generation, more: false,
+      revisions: list.map(({ revision, hash, created, cause, template }, i) => ({
+        revision, name: `${name}-${hash}`, hash: labelHash(kind, name, hash), created, current: i === 0, cause, images: [template.image],
+        changes: i + 1 < list.length ? changesOf(list[i + 1].template, template) : [], undo: changesOf(list[0].template, template),
+      })),
+    }),
+  };
+}
+
+// Why a restart, rollback, pause or resume is refused, as { code, message }, or null.
+export function refusal({ verb, kind, revision, uid, generation }, workload, revisions) {
+  if (verb === 'pause' || verb === 'resume') return kind === 'Deployment' ? null : { code: 'invalid', message: 'only a Deployment can be paused' };
+  if (verb === 'rollback' && (uid !== workload.uid || generation !== workload.generation)) return { code: 'conflict', message: 'the workload changed since you saw it' };
+  if (workload.paused) return { code: 'invalid', message: `"${workload.name}" is paused, resume it first` };
+  if (verb !== 'rollback') return null;
+  const wanted = revisions.find((r) => r.revision === revision);
+  if (!wanted) return { code: 'gone', message: `revision ${revision} not found` };
+  return wanted === revisions.now ? { code: 'invalid', message: `revision ${revision} is the version of now` } : null;
+}
 
 // What Metrics Server would say. Each container has its own height and moves a little. full(pod): the share of the memory limit, or undefined.
 export function makeUsage(pods, nodes, now, full = () => undefined) {
@@ -160,12 +229,14 @@ function plan(count) {
 
 const FORBIDDEN = (text) => ({ code: 'forbidden', text: `${text} is forbidden: User "viewer" cannot list resource "${text}" at the cluster scope` });
 const NO_ANSWER = { code: 'unreachable', text: 'dial tcp 10.0.0.1:6443: i/o timeout' };
+const ROLLS = ['Deployment', 'StatefulSet', 'DaemonSet'];
 const WORKLOAD_KINDS = ['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob'];
 
 // state: live loading empty namespace partly stale noanswer down login. n=0 with "loading" is the time before the first data.
 export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '', name = 'fixture', writable = true, later = setTimeout, now = Date.now } = {}) {
   const pods = new Map(), workloads = new Map(), services = new Map(), nodes = new Map(), events = new Map();
-  const template = new Map(); // pod id -> number of the pod template it was made from
+  const revisions = new Map(); // workload id -> its revisions
+  const madeFrom = new Map(); // pod id -> revision
   const listeners = new Set(), timers = new Set();
   const ago = (seconds) => new Date(now() - seconds * 1000).toISOString();
   let serial = 0, closed = false;
@@ -184,16 +255,20 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
     return [...pods.values()].filter((p) => p.ns === workload.ns && p.owner === owner && p.ownerKind === ownerKind);
   };
 
+  const dress = (look, made) => ({ ...look, containers: look.containers.map((c) => (made && c.image === IMAGE ? { ...c, image: made.template.image } : c)) });
+
   function newPod(ns, kind, name, look, created) {
+    const made = revisions.get(`${kind}/${ns}/${name}`)?.now;
     const id = (++serial * 7919 + 46656).toString(36).slice(-5), single = kind === 'Pod';
     const ordinal = [...pods.values()].filter((p) => p.ns === ns && p.owner === name).length;
-    const podName = { Pod: name, Node: `${name}-node-a`, StatefulSet: `${name}-${ordinal}`, Deployment: `${name}-6f7c9b${(name.length % 10)}d5-${id}` }[kind] || `${name}-${id}`;
+    const podName = { Pod: name, Node: `${name}-node-a`, StatefulSet: `${name}-${ordinal}`, Deployment: `${name}-${made?.hash}-${id}` }[kind] || `${name}-${id}`;
     const { owner, ownerKind } = kind === 'CronJob' ? ownerOf({ kind, name }) : { owner: name, ownerKind: single ? 'Pod' : kind };
     const usable = [...nodes.values()].filter((n) => n.ready && !n.unschedulable);
     const pod = makePod(ns, podName, {
-      uid: `uid-${serial}`, owner, ownerKind, node: usable[serial % usable.length].name, labels: { app: name, tier: 'demo' }, created, ip: `10.1.${serial >> 8}.${serial & 255}`,
-      ...LOOKS[look](ago),
+      uid: `uid-${serial}`, owner, ownerKind, node: usable[serial % usable.length].name, labels: { app: name, tier: 'demo', ...(made && hashLabels(kind, name, made)) }, created, ip: `10.1.${serial >> 8}.${serial & 255}`,
+      ...dress(LOOKS[look](ago), made),
     });
+    if (made) madeFrom.set(pod.id, made);
     pod.conditions = [
       { type: 'PodScheduled', status: pod.node ? 'True' : 'False', reason: pod.node ? '' : 'Unschedulable', message: pod.node ? '' : pod.message, since: created },
       { type: 'Ready', status: pod.ready ? 'True' : 'False', reason: pod.ready ? '' : 'ContainersNotReady', message: pod.ready ? '' : 'containers with unready status: [app]', since: pod.notReadySince || created },
@@ -204,8 +279,8 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
   // The numbers of a workload always follow from its pods, as in a real cluster.
   function withCounts(workload) {
     const own = podsFor(workload).filter((p) => p.phase !== 'Terminating'), ready = own.filter((p) => p.ready).length;
-    const current = template.get(workload.id) || 0;
-    return { ...workload, replicas: own.length, ready, available: ready, updated: own.filter((p) => (template.get(p.id) || 0) === current).length };
+    const { now: current } = revisions.get(workload.id), updated = own.filter((p) => madeFrom.get(p.id) === current).length;
+    return { ...workload, replicas: own.length, ready, available: ready, updated, images: [current.template.image], updateHash: updateHashOf(workload, current) };
   }
   function setWorkload(workload) {
     workloads.set(workload.id, workload);
@@ -216,6 +291,15 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
     if (workload && workload.kind !== 'Job' && workload.kind !== 'CronJob') setWorkload(withCounts(workload));
   }
 
+  // Three versions, so that there is something to see and to go back to.
+  function addRevisions({ id, kind, name }) {
+    const own = createRevisions(kind, name), first = makeTemplate('app', { image: 'registry.example/app:1.3.0', memLimitMi: 128 });
+    own.add(first, ago(3 * DAY), { cause: 'first version' });
+    own.add({ ...first, image: IMAGE }, ago(2 * DAY));
+    own.add({ ...first, image: IMAGE, memLimitMi: 256, env: ['PORT', 'LOG_LEVEL'] }, ago(DAY));
+    revisions.set(id, own);
+  }
+
   function fill() {
     const names = ['node-a', 'node-b', 'node-c', ...Array.from({ length: Math.ceil(Math.max(0, count - 18) / 60) }, (_, i) => `node-${i + 1}`)];
     for (const node of names) nodes.set(node, makeNode(node, { created: ago(30 * DAY) }));
@@ -224,6 +308,7 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
     if (state === 'empty') return;
 
     for (const [ns, kind, name, looks] of plan(count)) {
+      if (ROLLS.includes(kind)) addRevisions(makeWorkload(kind, ns, name));
       looks.forEach((look, i) => { const pod = newPod(ns, kind, name, look, ago(3 * DAY - i * 60)); pods.set(pod.id, pod); });
       if (!WORKLOAD_KINDS.includes(kind)) continue;
       const base = makeWorkload(kind, ns, name, { created: ago(3 * DAY), desired: looks.length });
@@ -236,7 +321,7 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
       } else workloads.set(base.id, withCounts({ ...base, strategy, partition: name === 'queue' ? 2 : 0 }));
     }
     if (count > 0) {
-      for (const code of CODES) { const w = makeWorkload('Deployment', 'zz-answers', `fail-${code}`, { created: ago(DAY), strategy: 'RollingUpdate' }); workloads.set(w.id, w); }
+      for (const code of CODES) { const w = makeWorkload('Deployment', 'zz-answers', `fail-${code}`, { created: ago(DAY), strategy: 'RollingUpdate' }); addRevisions(w); workloads.set(w.id, w); }
       for (const service of [
         makeService('shop', 'web', { type: 'LoadBalancer', external: ['203.0.113.7'], ports: [{ name: 'http', port: 80, target: 'http', nodePort: 30080, protocol: 'TCP' }, { name: 'metrics', port: 9090, target: '9090', nodePort: 30090, protocol: 'TCP' }] }),
         makeService('shop', 'db', { clusterIP: 'None' }),
@@ -295,10 +380,9 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
   // The life of one pod: on the hook, landed, ready.
   function grow(workload) {
     const pod = newPod(workload.ns, workload.kind, workload.name, 'starting', ago(0));
-    template.set(pod.id, template.get(workload.id) || 0);
     const next = (look, extra) => {
       if (!pods.has(pod.id) || pods.get(pod.id).phase === 'Terminating') return;
-      setPod({ ...pods.get(pod.id), phase: 'Running', ready: false, reason: '', message: '', notReadySince: null, ip: '10.1.9.9', ...LOOKS[look](ago), ...extra });
+      setPod({ ...pods.get(pod.id), phase: 'Running', ready: false, reason: '', message: '', notReadySince: null, ip: '10.1.9.9', ...dress(LOOKS[look](ago), madeFrom.get(pod.id)), ...extra });
       recount(workload.id);
     };
     setPod(pod);
@@ -313,26 +397,33 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
   }
 
   // As in a real cluster, the old object stays for 2 s after the answer.
-  function applyLater(workload, changes, then) {
+  function applyLater(workload, changes, { before = () => {}, then = () => {} } = {}) {
     const generation = workload.generation + 1;
     wait(2000, () => {
+      before();
       setWorkload(withCounts({ ...workloads.get(workload.id), ...changes, generation, observedGeneration: generation }));
       then();
     });
     return { ok: true, generation };
   }
   function scale(workload, replicas) {
-    return applyLater(workload, { desired: replicas }, () => {
+    return applyLater(workload, { desired: replicas }, { then() {
       const own = podsFor(workload);
       for (let i = own.length; i < replicas; i++) grow(workload);
       own.slice(replicas).reverse().forEach((pod) => shrink(pod, workload.id));
-    });
+    } });
   }
-  function restart(workload) {
-    template.set(workload.id, (template.get(workload.id) || 0) + 1);
-    return applyLater(workload, {}, () => {
-      if (workload.strategy === 'OnDelete') return;
-      podsFor(workload).forEach((pod, i) => wait(i * 1500, () => { grow(workload); wait(3000, () => shrink(pods.get(pod.id) || pod, workload.id)); }));
+  // A new version. While the workload is paused, the pods wait.
+  function release(workload, makeNext) {
+    const own = revisions.get(workload.id);
+    const replace = (pod) => {
+      if (workloads.get(workload.id).paused) { wait(500, () => replace(pod)); return; }
+      grow(workload);
+      wait(3000, () => shrink(pods.get(pod.id) || pod, workload.id));
+    };
+    return applyLater(workload, {}, {
+      before: () => own.add(makeNext(own.now.template), ago(0)),
+      then: () => { if (workload.strategy !== 'OnDelete') podsFor(workload).forEach((pod, i) => wait(i * 1500, () => replace(pod))); },
     });
   }
 
@@ -351,7 +442,19 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
     }
     const workload = workloads.get(`${action.kind}/${action.ns}/${action.name}`);
     if (!workload) return { ok: false, code: 'gone', message };
-    return action.verb === 'scale' ? scale(workload, action.replicas) : restart(workload);
+    if (action.verb === 'scale') return scale(workload, action.replicas);
+    const own = revisions.get(workload.id), no = refusal(action, workload, own);
+    if (no) return { ok: false, ...no };
+    if (action.verb === 'restart') return release(workload, (template) => ({ ...template, restartedAt: ago(0) }));
+    if (action.verb === 'rollback') { const { template } = own.find((r) => r.revision === action.revision); return release(workload, () => template); }
+    const paused = action.verb === 'pause';
+    return workload.paused === paused ? { ok: true, generation: workload.generation } : applyLater(workload, { paused });
+  }
+
+  function history({ kind, ns, name: object }) {
+    const code = object.match(/^fail-(.+)/)?.[1] || (state === 'partly' && 'forbidden'), id = `${kind}/${ns}/${object}`;
+    if (code) return { ok: false, code, message: `Fixture answer for "${object}".` };
+    return revisions.has(id) ? { ok: true, history: revisions.get(id).history(workloads.get(id)) } : { ok: false, code: 'gone', message: `"${object}" not found` };
   }
 
   function logs({ ns, pod: podName, container, previous }, fn) {
@@ -408,6 +511,7 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
     },
     logs,
     act: (action) => new Promise((resolve) => { wait(400, () => resolve(act(action))); }),
+    history: (workload) => new Promise((resolve) => { wait(400, () => resolve(history(workload))); }),
     change: (change) => CHANGES[change](),
     tools: [['Add a pod', 'add'], ['Remove a pod', 'remove'], ['Crash a pod', 'crash'], ['Make web ready', 'ready'], ['Change 100 pods', 'many']]
       .map(([label, change]) => ({ label, run: CHANGES[change] })),

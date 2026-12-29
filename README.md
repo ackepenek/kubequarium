@@ -5,7 +5,7 @@ See what runs in your Kubernetes cluster, and what is wrong. Your pods are boxes
 ![The overview with the guide](docs/overview.png)
 
 Status: v0.2, early. It shows a real cluster live. It only reads, unless you allow changes. There is also a demo with a pretend cluster.
-Changes (scale, restart, delete) have automatic tests, but nobody tried them on a real cluster yet. Do not allow them in production.
+Changes (scale, restart, go back, pause, resume, delete) have automatic tests, but nobody tried them on a real cluster yet. Do not allow them in production.
 
 For use with Kubernetes. Not affiliated with or endorsed by The Linux Foundation.
 Icon ideas based on the Kubernetes Icons Set (CC-BY-4.0), redrawn.
@@ -52,20 +52,25 @@ CPU and memory need [Metrics Server](https://github.com/kubernetes-sigs/metrics-
 | `g` then `o` `w` `p` `s` `n` `e` | Overview, Workloads, Pods, Services, Nodes, Events |
 | `c`, `n` | Choose a cluster, a namespace |
 | Up, Down, `k`, `j` | Previous, next row |
+| Left, Right | Previous, next box |
+| Enter | Open the details |
+| `m`, menu key | The menu of a box: Details, Logs, History, Delete pod |
 | `s`, `l`, `v` | In the details: Summary, Logs, Events |
 | Esc | Close, then clear the search |
 | `?` | Help. The letter shortcuts can be turned off here |
 
+With the mouse: a click or the right button on a box opens its menu. A double click opens its details.
+
 ## What it does with your cluster
 
 - It contacts a cluster only after you choose it on the page. If your kubeconfig uses a login program, that program runs then.
-- It reads only pods, pod logs, nodes, namespaces, services, events, Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, and the CPU and memory of pods and nodes. `kube.go` has the list and blocks everything else, also Secrets and ConfigMaps.
+- It reads only pods, pod logs, nodes, namespaces, services, events, Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, the CPU and memory of pods and nodes, and the ReplicaSets and ControllerRevisions of a workload when you open its history. `kube.go` has the list and blocks everything else, also Secrets and ConfigMaps.
 - It listens on 127.0.0.1 only. Reading needs no password, so other users of the same computer can open it too.
-- The page gets short summaries. The address of the API server, tokens, annotations and the environment variables of pods stay out of it. Logs and messages from Kubernetes are shown as they are.
+- The page gets short summaries. The address of the API server, tokens, annotations and the values of environment variables stay out of it. The history shows only the names of what changed, the images, the resources and the note `kubernetes.io/change-cause`. Logs and messages from Kubernetes are shown as they are.
 
 ## Changes
 
-With `-allow-write CONTEXT` you can scale and restart a workload and delete a pod, in that context only.
+With `-allow-write CONTEXT` you can scale and restart a workload, go back to an older revision, pause and resume a Deployment, and delete a pod, in that context only.
 
 - The program then prints an address with a key (`#key=...`). Only a tab that was opened with this address can change things. The key is new at each start. Do not share it.
 - Each change has a dialog with the context, the namespace and the same `kubectl` command. Nothing is sent before you confirm, and a failed change is never sent again by itself.
@@ -86,7 +91,7 @@ Then open `dist/index.html` in a browser. It is one file and needs no server. Th
 The parts of the page, with fixed data (they can run at the same time):
 
     node build.mjs --bench --out OUTPUT
-    node test/web/foundation.browser.mjs OUTPUT    # also: actions, details, scene, usage
+    node test/web/foundation.browser.mjs OUTPUT    # also: actions, details, rollout, scene, usage
 
 Live test with a local [kind](https://kind.sigs.k8s.io) cluster. It only reads:
 
@@ -99,13 +104,14 @@ Live test with a local [kind](https://kind.sigs.k8s.io) cluster. It only reads:
 
 - `kube.go`: opens the kubeconfig and blocks everything that is not on its list.
 - `watch.go`, `logs.go`: follow the cluster. `convert.go`: makes the summaries of `api.go`.
-- `actions.go`: the three changes and their checks. `server.go`: the local web server.
+- `history.go`: the revisions of a workload and what changed. `actions.go`: the changes and their checks. `server.go`: the local web server.
 - `web/main.js`, `web/app.js`: the start and the frame. `web/store.js`, `web/state.js`: the data and what it means.
 - `web/live-source.js`, `web/demo-source.js`: the real and the pretend cluster, with the same API.
 - `web/overview.js`, `web/nodes.js`, `web/boxes.js`, `web/motion.js`: the harbour.
 - `web/lists.js`, `web/panel.js`, `web/log-view.js`, `web/action-dialog.js`, `web/help.js`: lists, details, logs, changes and help.
 - `web/figure.js`, `web/kind-icons.js`, `web/scene-art.js`, `web/icons.js`: all drawings. No other file knows shapes.
-- `docs/design.md`: the design and the reasons.
+- `web/history.js`, `web/rollout.js`, `web/rollout-view.js`: the revisions, and a running rollout.
+- `docs/design.md`: the design and the reasons. `docs/design-rollout.md`: rollout, history and rollback.
 
 ## License
 

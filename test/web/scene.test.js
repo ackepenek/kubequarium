@@ -5,7 +5,7 @@ import { makeNode, makePod, makeWorkload } from '../../web/fixtures.js';
 import { IDLE, LOOP, MOVES, moveFor } from '../../web/motion.js';
 import { arrange, choose, keyOf } from '../../web/boxes.js';
 import { nodesText, podCount } from '../../web/nodes.js';
-import { CALM_MS, countText, goneText, groupsOf, helpText, inWords, isAllReady, settle, titleText } from '../../web/overview.js';
+import { CALM_MS, countText, goneText, groupsOf, helpText, inWords, isAllReady, settle, shelfItems, titleText } from '../../web/overview.js';
 import { isProblem, STATES } from '../../web/state.js';
 import { createStore } from '../../web/store.js';
 
@@ -130,4 +130,15 @@ test('one line for a workload: the worst state, the fact, and what else is wrong
 test('the words of the single lines', () => {
   assert.deepEqual([goneText(6, 6), goneText(1, 1), goneText(3, 2)], ['All 6 workloads need help, see above', 'Its workload needs help, see above', 'All 3 workloads are in the list above']);
   assert.deepEqual([inWords(['a']), inWords(['a', 'b']), inWords(['a', 'b', 'c'])], ['a', 'a and b', 'a, b and c']);
+});
+
+test('the menu of a shelf: details, history, and the actions of the panel', () => {
+  const gone = [], ctx = { store: createStore(), nav: { key: () => 'k', go: (patch) => gone.push(patch) }, source: () => ({ writable: true }) }, sel = { kind: 'deployment', ns: 'a', name: 'b' };
+  const items = (kind, options) => shelfItems(ctx, sel, () => makeWorkload(kind, 'a', 'b', options)), ids = (...args) => items(...args).map(({ id }) => id).join(' ');
+  assert.equal(ids('Deployment'), 'details history scale restart pause');
+  assert.equal(ids('Deployment', { paused: true }), 'details history scale restart resume');
+  assert.deepEqual([ids('StatefulSet'), ids('DaemonSet'), ids('CronJob')], ['details history scale restart', 'details history restart', 'details']);
+  assert.equal(shelfItems(ctx, sel, () => null), null, 'the workload is gone');
+  items('Deployment').slice(0, 2).forEach(({ run }) => run());
+  assert.deepEqual(gone, [{ sel, tab: 'summary' }, { sel, tab: 'history' }]);
 });

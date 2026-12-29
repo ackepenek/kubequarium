@@ -16,6 +16,13 @@ const PATHS = {
   down: 'M8 3v10M4 9l4 4 4-4',
   minus: 'M3 8h10',
   plus: 'M3 8h10M8 3v10',
+  dots: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
+  details: 'M3 3.5h10M3 8h10M3 12.5h6',
+  logs: 'M2.5 3h11v10h-11zM5 6.2L7 8l-2 1.8M8.5 10h2.5',
+  history: 'M2.8 8a5.2 5.2 0 1 0 1.6-3.8L2.8 5.8M2.8 2.5v3.3h3.3M8 5.2V8l2 1.3',
+  restart: 'M13.2 8a5.2 5.2 0 1 1-1.6-3.8l1.6 1.6M13.2 2.5v3.3H9.9',
+  scale: 'M2.5 9h4.5v4.5H2.5zM6 6V2.5h7.5V10H10',
+  trash: 'M2.8 4.2h10.4M6 4.2V2.5h4v1.7M4.2 4.2l.6 9.3h6.4l.6-9.3M6.8 7v3.8M9.2 7v3.8',
   help: 'M5.4 5.8a2.7 2.7 0 1 1 4 2.3c-1 .6-1.4 1-1.4 2M8 13h.01',
 };
 export const ICON_NAMES = Object.keys(PATHS);
