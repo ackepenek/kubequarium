@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createFixtureSource, makePod, makeService, makeWorkload } from '../../web/fixtures.js';
-import { LISTS, podsText, servicePods, sortObjects } from '../../web/lists-columns.js';
+import { eventGroups, eventWords, LISTS, podsText, servicePods, sortObjects } from '../../web/lists-columns.js';
 import { clean, clockTime, endText, finder, isAfter, split } from '../../web/log-text.js';
 import { actionsOf } from '../../web/panel-views.js';
-import { isProblem, podState } from '../../web/state.js';
+import { isProblem, matches, podState } from '../../web/state.js';
 import { createStore } from '../../web/store.js';
 
 const NOW = Date.parse('2026-01-02T12:00:00Z');
@@ -82,6 +82,35 @@ test('events start with the newest', () => {
   assert.deepEqual(sortObjects(events, LISTS.events, null, {}).map((e) => e.id), ['new', 'old', 'none']);
 });
 
+test('events are one row for each object and reason, with the count of all and the last time', () => {
+  const store = createStore();
+  const add = (id, reason, time, count, message, warning = false) => store.apply(set('event', { id, time, name: 'x', ns: 'a', kind: 'Pod', reason, message, count, warning }));
+  add('1', 'BackOff', at(-9), 4, 'new', true);
+  add('2', 'BackOff', at(-60), 3, 'old', true);
+  add('3', 'Pulled', at(-5), 1, 'ok');
+  const groups = [...eventGroups(store).values()];
+  assert.deepEqual(groups.map(({ reason, count, message, time }) => [reason, count, message, time]), [['BackOff', 7, 'new', at(-9)], ['Pulled', 1, 'ok', at(-5)]]);
+  add('4', 'BackOff', at(-1), 1, 'newest', true);
+  assert.equal([...eventGroups(store).values()][0].count, 8);
+});
+
+test('events speak plain words, and an unknown reason stands for itself', () => {
+  assert.equal(eventWords({ kind: 'Pod', reason: 'Failed', message: 'Failed to pull image: not found' }), 'Cannot get its image');
+  assert.equal(eventWords({ kind: 'Pod', reason: 'Failed', message: 'Error: configmap not found' }), 'Could not start a container');
+  assert.notEqual(eventWords({ kind: 'Pod', reason: 'NodeNotReady', message: '' }), eventWords({ kind: 'Node', reason: 'NodeNotReady', message: '' }));
+  assert.equal(eventWords({ kind: 'Pod', reason: 'Strange', message: '' }), '');
+});
+
+test('the filter "Problems" of services finds those that nobody answers for', () => {
+  const store = createStore();
+  store.apply(set('pod', makePod('shop', 'a', { labels: { app: 'web' } })));
+  store.apply(set('pod', makePod('shop', 'b', { labels: { app: 'slow' }, ready: false })));
+  const isFound = (name, changes) => matches('service', makeService('shop', name, changes), { ns: '', q: '', filter: 'problems' }, store, NOW);
+  assert.equal(isFound('slow'), false, 'the pods are not read yet, so nobody knows');
+  store.apply({ kind: 'pod', type: 'SYNCED' });
+  assert.deepEqual([isFound('web'), isFound('slow'), isFound('nobody'), isFound('mail', { selector: {} })], [false, true, true, false]);
+});
+
 // ---- actions ----
 
 test('the panel gives complete actions, and the reason when one is not possible', () => {
@@ -90,7 +119,8 @@ test('the panel gives complete actions, and the reason when one is not possible'
   assert.equal(actionsOf('Pod', { ...pod, ownerKind: 'Node' })[0].reason, 'The node manages this pod.');
   assert.equal(actionsOf('Pod', { ...pod, phase: 'Terminating' })[0].reason, 'It is already leaving.');
   const verbs = (kind, changes) => actionsOf(kind, makeWorkload(kind, 'shop', 'x', changes)).map(({ action, reason }) => action.verb + reason);
-  assert.deepEqual(verbs('Deployment', { paused: true }), ['scale', 'restartThis deployment is paused.']);
+  assert.deepEqual(verbs('Deployment', { paused: true }), ['scale', 'restartThis deployment is paused.', 'resume']);
+  assert.deepEqual(verbs('Deployment'), ['scale', 'restart', 'pause']);
   assert.deepEqual(verbs('StatefulSet'), ['scale', 'restart']);
   assert.deepEqual(verbs('DaemonSet'), ['restart']);
   assert.deepEqual(verbs('Job'), []);

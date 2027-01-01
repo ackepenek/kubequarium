@@ -130,22 +130,37 @@ const passed = await inChrome(async ({ send, run, shot, check }) => {
     await until('document.querySelectorAll(".log-line").length > 100');
     await run(`bench.store.apply({ kind: 'pod', type: 'DELETED', object: { id: bench.nav.get().sel.ns + '/' + bench.nav.get().sel.name } })`);
     check('a pod that is gone keeps its last log, and its buttons are off', await until('document.querySelector(".panel-notes").innerText.includes("This pod is gone.")')
-      && await run('document.querySelectorAll(".log-line").length > 100 && document.querySelector(".panel-foot button").disabled'));
+      && await run('document.querySelectorAll(".log-line").length > 100 && document.querySelector(".panel-actions button").disabled'));
     check('it leads to the other pods', (await text('.panel-notes')).includes('Show the pods of web'));
 
     await run(`bench.nav.go({ sel: { kind: 'service', ns: 'shop', name: 'nobody' } })`);
     check('a service without pods is a warning (14)', await until('document.querySelector(".panel-problem")?.innerText.includes("No pod matches this selector")'));
+    check('its rope is broken, and it says what it looks for', await run('Boolean(document.querySelector(".panel-broken .panel-no-box")) && document.querySelector(".panel-problem").innerText.includes("app=nobody")'));
+    await run(`bench.nav.go({ sel: { kind: 'service', ns: 'trouble', name: 'dizzy' } })`);
+    check('a service without a ready pod says that requests fail, and shows the way', await until('/No pod behind it is ready[^]*fail now[^]*Show me what to do/.test(document.querySelector(".panel-problem")?.innerText)'));
+    await run(`bench.nav.go({ sel: { kind: 'service', ns: 'shop', name: 'web' } })`);
+    check('a service that works has a whole rope to its boxes', await until('document.querySelectorAll(".panel-way:not(.panel-broken) .panel-way-boxes svg").length > 1 && /Requests go to \\d of \\d pods/.test(document.querySelector(".panel-content").innerText)'));
+    await run(`bench.nav.go({ sel: { kind: 'node', ns: '', name: 'node-c' } })`);
+    check('a node that is down has steps and the workloads on it', await until('/does not answer[^]*Call for help[^]*Copy a message/.test(document.querySelector(".panel-problem")?.innerText) && document.querySelector(".panel-touched").innerText.includes("No ready pod on another node")'));
+    await run(`bench.nav.go({ sel: { kind: 'node', ns: '', name: 'node-b' } })`);
+    check('a closed node says that somebody closed it', await until('document.querySelector(".panel-problem")?.innerText.includes("Somebody closed it for new pods (cordon)")'));
+    await run(`bench.nav.go({ sel: { kind: 'node', ns: '', name: 'node-a' } })`);
+    check('a healthy node has no steps', await until('document.querySelector(".panel-title").textContent === "node-a" && !document.querySelector(".panel-problem, .panel-touched") && document.querySelector(".panel-pods a")'));
+    await run('document.querySelector(".panel-pods a").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))');
+    check('right click on a pod of the panel opens its menu', await until('/Details[^]*Logs[^]*Delete pod/.test(document.querySelector(".pop-menu")?.innerText)'));
+    await key('Escape');
     await run(`bench.nav.go({ sel: { kind: 'service', ns: 'shop', name: 'mail' } })`);
     check('a service without a selector says so', await until('document.querySelector(".panel-content").innerText.includes("has no selector")'));
     await run(`bench.nav.go({ sel: { kind: 'deployment', ns: 'shop', name: 'web' } })`);
-    check('a workload has its actions and links to logs', await until('document.querySelector(".panel-foot").innerText.includes("Restart") && document.querySelector(".panel-pods a[aria-label^=Logs]")'));
+    check('a workload has its actions and links to logs', await until('document.querySelector(".panel-actions").innerText.includes("Restart") && document.querySelector(".panel-pods a[aria-label^=Logs]")'));
+    check('the actions have icons and stand above the tabs', await run('Boolean(document.querySelector(".panel-actions .button .icon")) && document.querySelector(".panel-actions").getBoundingClientRect().bottom <= document.querySelector(".panel-tabs").getBoundingClientRect().top'));
     await run(`bench.nav.go({ sel: { kind: 'pod', ns: 'shop', name: 'never' } })`);
     check('a pod that never was', await until('document.querySelector(".panel-content").innerText.includes("does not exist")'));
 
     for (const state of ['stale', 'down', 'login']) { // (19)
       await open(`v=pods&state=${state}`);
       await openPod('web');
-      check(`${state}: changes are off`, await until('document.querySelector(".panel-foot button")?.disabled && document.querySelector(".panel-foot").innerText.includes("old data")'));
+      check(`${state}: changes are off`, await until('document.querySelector(".panel-actions button")?.disabled && document.querySelector(".panel-actions").innerText.includes("old data")'));
     }
   }
 

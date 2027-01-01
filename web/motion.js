@@ -36,6 +36,7 @@ export const MOVES = {
   peek:    ['ey', 'eyes', [rest, { ...t(2, 0), offset: .2 }, { ...t(2, 0), offset: .5 }, { ...t(-2, 0), offset: .7 }, { ...t(-2, 0), offset: .85 }, rest], { duration: 1500, easing: EASE.move }],
   hop:     ['mv', 'base', [rest, { ...t(0, 0, 0, 1.04, .94), offset: .2 }, { ...t(0, -4, 0, .98, 1.03), offset: .5 }, { ...t(0, 0, 0, 1.03, .96), offset: .8 }, rest], { duration: 460, easing: EASE.out }],
   nod:     ['mv', 'base', [rest, t(0, 0, 0, 1.02, .95), rest, t(0, 0, 0, 1.02, .95), rest], { duration: 700, easing: smooth }],
+  sweat:   ['sw', 'base', [{ ...t(0, -3), opacity: 0 }, { ...rest, opacity: 1, offset: .3 }, { ...t(0, 9), opacity: 0, offset: .85 }, { ...rest, opacity: 0, offset: .86 }, { ...rest, opacity: 1 }], { duration: 1300, easing: EASE.in }],
   // the wheel
   turn:    ['turn', 'hub', [t(0, 0, 0), t(0, 0, 360)], { duration: 4000, iterations: Infinity }],
   settle:  ['turn', 'hub', [t(0, 0, -45), { ...t(0, 0, 6), offset: .7 }, rest], { duration: 600, easing: EASE.out }],
@@ -49,6 +50,7 @@ export const MOVES = {
 export const IDLE = {
   ready: ['blink', 'blink2', 'peek', 'hop'], warming: ['blink'], done: ['blink', 'nod'],
   notready: ['wobble'], crash: ['retry'], oom: ['swell'], image: ['seek'], config: ['look'], failed: ['topple'], unknown: ['fade'], noroom: ['hang'],
+  near: ['sweat'], // not a state: a box that is ready, but close to its memory limit
 };
 // What a box does when it gets into a state.
 const ARRIVE = {
@@ -61,10 +63,10 @@ export const GREET = { ...ARRIVE, ready: 'hop', leaving: null };
 
 const system = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const listeners = new Set();
-let on = true;
+let on = true, less = Boolean(system?.matches); // kept: if somebody reads system.matches just before the change event, Chrome may not send it
 
 // 'system': the user asked the system for less motion. That wins over the switch.
-export const motionState = () => (system?.matches ? 'system' : on ? 'on' : 'off');
+export const motionState = () => (less ? 'system' : on ? 'on' : 'off');
 
 function changed() {
   const state = motionState();
@@ -72,7 +74,7 @@ function changed() {
   if (state !== 'on' || document.hidden) document.getAnimations().forEach((animation) => animation.cancel());
   listeners.forEach((fn) => fn(state));
 }
-system?.addEventListener('change', changed);
+system?.addEventListener('change', () => { less = system.matches; changed(); });
 globalThis.document?.addEventListener('visibilitychange', changed);
 
 export function setMotion(value) {
@@ -188,7 +190,7 @@ export function createStage() {
     }
     plan();
   });
-  const director = createDirector(() => [...boxes.values()].filter(rests).map(({ slot, state }) => ({ svg: slot.firstElementChild, state })));
+  const director = createDirector(() => [...boxes.values()].filter(rests).map(({ slot, state, near }) => ({ svg: slot.firstElementChild, state: near && state === 'ready' ? 'near' : state })));
 
   function plan() {
     if (planned) return;

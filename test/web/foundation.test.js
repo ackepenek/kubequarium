@@ -164,7 +164,7 @@ test('listeners hear at most every 100 ms, and clear() at once', (t) => {
   store.apply(set('node', makeNode('n')));
   calls.length = 0;
   store.clear();
-  assert.deepEqual(calls, ['event,namespace,node,pod,service,status,workload']);
+  assert.deepEqual(calls, ['event,ingress,namespace,node,pod,service,status,usage,workload']);
   assert.equal(store.pods.size + store.nodes.size, 0);
   mock.timers.tick(500);
   assert.equal(calls.length, 1);
@@ -311,7 +311,7 @@ test('every state and kind has a drawing in both sizes', () => {
 });
 
 test('only the figure modules and the tokens know the wood', () => {
-  const owners = ['base.css', 'figure.css', 'figure.js', 'kind-icons.js', 'scene-art.js', 'icons.js', 'story-art.js', 'story.css'];
+  const owners = ['base.css', 'figure.css', 'figure.js', 'kind-icons.js', 'scene-art.js', 'icons.js', 'story-art.js', 'story.css', 'map-art.js', 'map.css'];
   for (const file of readdirSync('web').filter((name) => !owners.includes(name))) {
     assert.doesNotMatch(readFileSync(`web/${file}`, 'utf8'), /--(wood|plank|cream|grain|edge|metal)\b|<path|<svg/, file);
   }
@@ -342,7 +342,7 @@ test('colours have enough contrast', () => {
 // ---- fixture ----
 
 const contract = JSON.parse(readFileSync('test/web/contract.json', 'utf8'));
-const KIND_MAPS = { pod: 'pods', workload: 'workloads', service: 'services', node: 'nodes', namespace: 'namespaces', event: 'events' };
+const KIND_MAPS = { pod: 'pods', workload: 'workloads', service: 'services', ingress: 'ingresses',node: 'nodes', namespace: 'namespaces', event: 'events' };
 
 test('the fixture has the shape of the contract, every state and every kind', (t) => {
   clock(t);
@@ -432,4 +432,37 @@ test('only problems are loud, and small boxes have no planks and no sign', () =>
   assert.doesNotMatch(figure('ready', 42) + figure('crash', 42) + figure('done', 32), /class="(gr|badge)"/);
   assert.match(figure('crash', 48), /class="gr".*class="badge"/);
   assert.match(figure('image', 42), /class="badge"/, 'an empty outline alone looks broken');
+});
+
+test('the fixture has a history, goes back, and waits while it is paused', async (t) => {
+  clock(t);
+  const source = createFixtureSource(18), store = filledStore(source), id = { kind: 'Deployment', ns: 'shop', name: 'web' };
+  const ask = async (promise) => { pass(400); return promise; };
+  const web = () => store.workloads.get('Deployment/shop/web');
+  const { history } = await ask(source.history(id));
+  assert.deepEqual(history.revisions.map((r) => [r.revision, r.current]), [[3, true], [2, false], [1, false]]);
+  assert.deepEqual(Object.keys(history.revisions[0]).sort(), Object.keys(contract.history.revisions[0]).sort());
+  assert.equal(history.revisions[0].hash, web().updateHash);
+  assert.equal((await ask(source.history({ ...id, name: 'fail-forbidden', ns: 'zz-answers' }))).code, 'forbidden');
+
+  const back = { verb: 'rollback', ...id, revision: 1, uid: web().uid, generation: web().generation };
+  assert.equal((await ask(source.act({ ...back, generation: 9 }))).code, 'conflict');
+  assert.equal((await ask(source.act(back))).ok, true);
+  pass(20_000);
+  assert.deepEqual([web().updated, web().available, web().images[0]], [3, 3, 'registry.example/app:1.3.0']);
+  assert.ok(podsOf(web().id, store).every((p) => p.image === 'registry.example/app:1.3.0'));
+  assert.equal((await ask(source.act({ verb: 'pause', ...id }))).ok, true);
+  pass(2500);
+  assert.equal(web().paused, true);
+  assert.equal((await ask(source.act({ verb: 'restart', ...id }))).code, 'invalid');
+  source.close();
+});
+
+test('the commands for a node have no namespace, and say what they accept to lose', () => {
+  const node = { kind: 'Node', ns: '', name: 'node-a' }, of = (action) => kubectl({ ...node, ...action }, 'c', { kubeconfig: ['/k'], pathSeparator: ':' }).split("--context 'c' ")[1];
+  assert.equal(of({ verb: 'cordon' }), 'cordon node-a');
+  assert.equal(of({ verb: 'uncordon' }), 'uncordon node-a');
+  assert.equal(of({ verb: 'drain' }), 'drain node-a --ignore-daemonsets');
+  const all = of({ verb: 'drain', force: true, localData: true });
+  for (const flag of ['--ignore-daemonsets', '--delete-emptydir-data', '--force']) assert.ok(all.includes(flag), flag);
 });

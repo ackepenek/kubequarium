@@ -1,19 +1,23 @@
 // Starts the app: the frame with the menu, one source for the chosen cluster, and the modules in their places.
 import * as dialog from './action-dialog.js';
+import * as configmaps from './configmaps.js';
 import { createDemoSource } from './demo-source.js';
 import { pageIcon } from './figure.js';
+import * as finder from './finder.js';
 import * as help from './help.js';
-import { kindIcon, overviewIcon } from './kind-icons.js';
+import { viewIcon } from './kind-icons.js';
 import * as lists from './lists.js';
 import { createLiveSource } from './live-source.js';
+import * as map from './map.js';
 import { setMotion } from './motion.js';
 import { APP_NAME } from './name.js';
-import { createNav } from './nav.js';
+import { createNav, VIEW_NAMES } from './nav.js';
 import * as nodes from './nodes.js';
 import * as notice from './notice.js';
 import * as overview from './overview.js';
 import * as panel from './panel.js';
 import * as picker from './picker.js';
+import { createMenu } from './pop-menu.js';
 import { isProblem, podState } from './state.js';
 import { createStore } from './store.js';
 import * as topbar from './topbar.js';
@@ -21,16 +25,8 @@ import { announce, applyTheme, count, draw, el } from './ui.js';
 
 export const DEMO = 'demo:'; // the colon keeps it apart from a real context called "demo"
 
-const MENU = [
-  { view: 'overview', text: 'Overview', icon: overviewIcon },
-  { view: 'workloads', text: 'Workloads', icon: () => kindIcon('Workload', 20) },
-  { view: 'pods', text: 'Pods', icon: () => kindIcon('Pod', 20) },
-  { view: 'services', text: 'Services', icon: () => kindIcon('Service', 20) },
-  { view: 'nodes', text: 'Nodes', icon: () => kindIcon('Node', 20) },
-  { view: 'events', text: 'Events', icon: () => kindIcon('Event', 20) },
-];
 const VIEWS = {
-  overview, nodes,
+  overview, map, nodes, configmaps,
   ...Object.fromEntries(['workloads', 'pods', 'services', 'events'].map((view) => [view, { mount: (root, ctx) => lists.mount(root, ctx, view) }])),
 };
 const byId = (id) => document.getElementById(id);
@@ -47,27 +43,20 @@ async function fetchInfo() {
 
 const openAnySource = (context, { ns, key, info }) => (context === DEMO ? createDemoSource({}) : createLiveSource(context, { ns, key, info }));
 
-function mountMenu(root, { nav, store }) {
-  const items = MENU.map(({ view, text, icon }) => {
-    const link = el('a', { title: text, 'aria-label': text }, draw(icon()), el('span', { class: 'text' }, text));
+function mountMenu(root, nav) {
+  const links = Object.entries(VIEW_NAMES).map(([view, text]) => {
+    const link = el('a', { title: text, 'aria-label': text }, draw(viewIcon(view)), el('span', { class: 'text' }, text.split(/(?=Maps)/).map((part, i) => (i ? el('span', { class: 'menu-rest' }, part) : part)))); // a small screen has no room for "ConfigMaps"
     root.append(el('li', null, link));
     return { view, link };
   });
-  let shown = '';
   const show = () => {
     const route = nav.get();
-    for (const { view, link } of items) {
+    for (const { view, link } of links) {
       link.href = nav.href({ view });
       if (view === route.view) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
     }
-    // On a phone the menu is a row that scrolls. Behind the picker it is hidden and cannot scroll yet.
-    const { link } = items.find(({ view }) => view === route.view);
-    if (route.view === shown || !link.checkVisibility()) return;
-    link.scrollIntoView({ block: 'nearest', inline: 'center' });
-    shown = route.view;
   };
   nav.on(show);
-  store.on(show); // the first data comes when the menu can be seen
   show();
 }
 
@@ -107,6 +96,7 @@ export function start({ loadInfo = fetchInfo, openSource = openAnySource } = {})
     loadInfo: load,
     openAction: dialog.open,
     openHelp: () => openHelp(),
+    openFinder: () => openFinder(),
     openCluster(context) {
       const same = opened?.context === context;
       if (same) disconnect();
@@ -121,6 +111,7 @@ export function start({ loadInfo = fetchInfo, openSource = openAnySource } = {})
     },
     now: () => Date.now(),
   };
+  ctx.menu = createMenu(ctx);
 
   async function load() {
     info = null;
@@ -191,7 +182,8 @@ export function start({ loadInfo = fetchInfo, openSource = openAnySource } = {})
   byId('skip').addEventListener('click', () => byId(opened ? 'view' : 'picker').focus());
   dialog.mount(byId('dialog'), ctx);
   const openHelp = help.mount(byId('help'), ctx, () => mounted.topbar?.handle);
-  mountMenu(byId('menu-items'), ctx);
+  const { open: openFinder } = finder.mount(byId('finder'), ctx);
+  mountMenu(byId('menu-items'), nav);
   announceProblems(store);
   load();
   return ctx;

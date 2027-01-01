@@ -5,7 +5,19 @@
   },
   "message": { "kind": "workload", "type": "ERROR", "object": { "code": "forbidden", "text": "jobs is forbidden" }, "source": "Job" },
   "logLine": { "container": "app", "time": "2026-01-02T03:04:05.123Z", "line": "", "note": "the last run", "code": "other", "end": { "exitCode": 3 } },
-  "action": { "verb": "scale", "kind": "Deployment", "ns": "shop", "name": "web", "replicas": 0, "uid": "u1" },
+  "action": { "verb": "scale", "kind": "Deployment", "ns": "shop", "name": "web", "replicas": 0, "uid": "u1", "revision": 2, "generation": 4 },
+  "object": { "yaml": "apiVersion: v1\ndata:\n  color: <hidden>\nkind: ConfigMap\n", "hidden": 1, "resourceVersion": "812" },
+  "configmaps": {
+    "items": [{ "id": "shop/settings", "ns": "shop", "name": "settings", "created": "2026-01-02T03:04:05Z", "immutable": false, "keys": [{ "name": "color", "bytes": 4 }] }],
+    "more": false
+  },
+  "history": {
+    "uid": "u2", "generation": 4, "more": false,
+    "revisions": [{
+      "revision": 2, "name": "web-abc", "hash": "abc", "created": "2026-01-02T03:04:05Z", "current": true, "cause": "new image", "images": ["web:2"],
+      "changes": [{ "what": "image", "op": "changed", "container": "app", "name": "", "from": "web:1", "to": "web:2" }], "undo": []
+    }]
+  },
   "result": { "ok": true, "generation": 4 },
   "problem": { "code": "readonly", "message": "read-only" },
   "pod": {
@@ -16,20 +28,28 @@
     "conditions": [{ "type": "Ready", "status": "False", "reason": "ContainersNotReady", "message": "", "since": null }],
     "containers": [{
       "name": "app", "image": "web:1", "init": false, "ready": false, "restartPolicy": "", "state": "waiting", "reason": "CrashLoopBackOff", "message": "back-off",
-      "startedAt": null, "exitCode": null, "restarts": 3, "memLimitMi": 64, "lastExitCode": 0, "lastReason": "Completed", "lastFinishedAt": "2026-01-02T03:04:05Z"
+      "startedAt": null, "exitCode": null, "restarts": 3, "memLimitMi": 64, "memRequestMi": 32, "cpuLimitM": 500, "cpuRequestM": 100, "lastExitCode": 0, "lastReason": "Completed", "lastFinishedAt": "2026-01-02T03:04:05Z"
     }]
   },
   "workload": {
     "id": "Deployment/shop/web", "uid": "u2", "kind": "Deployment", "ns": "shop", "name": "web", "created": "2026-01-02T03:04:05Z",
     "desired": 3, "ready": 2, "updated": 3, "available": 2, "replicas": 3, "partition": 0, "generation": 4, "observedGeneration": 4,
-    "paused": false, "suspended": false, "strategy": "RollingUpdate", "schedule": "", "lastRun": null, "active": 0, "succeeded": 0, "failed": 0,
+    "updateHash": "abc", "paused": false, "suspended": false, "strategy": "RollingUpdate", "schedule": "", "lastRun": null, "active": 0, "succeeded": 0, "failed": 0,
     "owner": "", "images": ["web:1"], "selector": {}, "conditions": []
   },
   "service": {
     "id": "shop/web", "ns": "shop", "name": "web", "created": null, "type": "ClusterIP", "clusterIP": "10.96.0.1", "external": [], "selector": { "app": "web" },
-    "ports": [{ "name": "http", "port": 80, "target": "http", "nodePort": 0, "protocol": "TCP" }]
+    "ports": [{ "name": "http", "port": 80, "target": "http", "nodePort": 0, "protocol": "TCP" }], "notReadyToo": false
+  },
+  "ingress": {
+    "id": "shop/web", "ns": "shop", "name": "web", "created": "2026-01-02T03:04:05Z", "class": "nginx", "address": ["192.0.2.10"], "tls": [{ "hosts": ["shop.example"] }],
+    "rules": [
+      { "host": "shop.example", "path": "/", "pathType": "Prefix", "service": "web", "port": "http", "resource": false, "fallback": false },
+      { "host": "", "path": "", "pathType": "", "service": "web", "port": "80", "resource": false, "fallback": true }
+    ]
   },
   "node": { "id": "node-a", "name": "node-a", "created": null, "ready": true, "unschedulable": false, "version": "v1.34.0", "cpu": 8, "memoryMi": 32768, "maxPods": 110, "conditions": [] },
+  "usage": { "pods": { "shop/web-1": { "app": { "cpuM": 12, "memMi": 60 } } }, "nodes": { "node-a": { "cpuM": 900, "memMi": 8192 } }, "error": { "code": "missing", "text": "not found" } },
   "namespace": { "id": "shop", "name": "shop", "phase": "Active" },
   "event": { "id": "shop/web.1", "warning": true, "reason": "BackOff", "message": "back-off", "count": 2, "time": "2026-01-02T03:04:05Z", "ns": "shop", "kind": "Pod", "name": "web-1" }
 }

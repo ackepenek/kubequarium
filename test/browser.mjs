@@ -74,8 +74,8 @@ const passed = await inChrome(async ({ send, run, until, press, size, shot, chec
   // The three actions
   const change = async (name, place, button, isDone) => {
     await go(place);
-    await until(`[...document.querySelectorAll('.panel-foot .button')].some((b) => b.innerText.trim() === '${button}')`);
-    await run(`[...document.querySelectorAll('.panel-foot .button')].find((b) => b.innerText.trim() === '${button}').click()`);
+    await until(`[...document.querySelectorAll('.panel-actions .button')].some((b) => b.innerText.trim() === '${button}')`);
+    await run(`[...document.querySelectorAll('.panel-actions .button')].find((b) => b.innerText.trim() === '${button}').click()`);
     if (button === 'Scale') await click('#dialog [aria-label*="ore"]');
     await shot(`4-${button.split(' ')[0].toLowerCase()}`);
     await click('.action-dialog-buttons .button:last-child');

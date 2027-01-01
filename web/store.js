@@ -2,10 +2,13 @@
 import { nextCheck } from './state.js';
 
 const EVERY_MS = 100;
-const MAPS = { namespace: 'namespaces', node: 'nodes', workload: 'workloads', service: 'services', event: 'events', pod: 'pods' };
+const MAPS = { namespace: 'namespaces', node: 'nodes', workload: 'workloads', service: 'services', event: 'events', ingress: 'ingresses', pod: 'pods' };
 const WORKLOADS = ['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob'];
 // Each entry syncs and fails by itself. Workloads come from five sources.
 const ENTRIES = [...Object.keys(MAPS).filter((kind) => kind !== 'workload'), ...WORKLOADS.map((kind) => `workload/${kind}`)];
+
+// Only the map needs these. Without them the rest of the page is complete, so they never make it wait or look broken.
+const EXTRA = ['ingress'];
 
 const entryOf = (kind, source) => (kind === 'workload' ? `workload/${source}` : kind);
 
@@ -16,13 +19,14 @@ function phaseOf(kinds, down) {
   if (entries.some((e) => e.error?.code === 'unauthorized')) return 'login';
   if (['unreachable', 'other'].includes(pods.error?.code)) return pods.syncs ? 'stale' : 'noanswer';
   if (['forbidden', 'outside'].includes(pods.error?.code)) return 'namespace';
-  if (entries.some((e) => !e.synced && !e.error)) return 'loading';
-  return entries.some((e) => e.error) ? 'partly' : 'live';
+  const needed = Object.entries(kinds).filter(([entry]) => !EXTRA.includes(entry)).map(([, e]) => e);
+  if (needed.some((e) => !e.synced && !e.error)) return 'loading';
+  return needed.some((e) => e.error) ? 'partly' : 'live';
 }
 
 export function createStore() {
   const listeners = new Set(), changed = new Set();
-  const store = { version: 0, status: null, apply, clear, on };
+  const store = { version: 0, status: null, usage: null, apply, clear, on }; // usage comes from Metrics Server. It is extra, so it has no part in the status
   for (const name of Object.values(MAPS)) store[name] = new Map();
   let seen, down; // seen: entry -> ids since the last link UP, until SYNCED
   let flushTimer = null, checkTimer = null, lastFlush = 0;
@@ -96,7 +100,8 @@ export function createStore() {
   }
 
   function apply({ kind, type, object, source }) {
-    if (type === 'SET') set(kind, object);
+    if (kind === 'usage') { store.usage = object; touch('usage'); }
+    else if (type === 'SET') set(kind, object);
     else if (type === 'DELETED') remove(kind, object.id);
     else if (type === 'SYNCED') synced(kind, source);
     else {
@@ -115,8 +120,9 @@ export function createStore() {
   function clear() {
     clearTimeout(checkTimer);
     for (const name of Object.values(MAPS)) store[name].clear();
+    store.usage = null;
     reset();
-    touch(...Object.keys(MAPS), 'status');
+    touch(...Object.keys(MAPS), 'usage', 'status');
     flush();
   }
 

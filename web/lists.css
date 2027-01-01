@@ -33,19 +33,31 @@
 .lists-gone .long-name { text-decoration: line-through; }
 
 .lists-box .number { text-align: right; }
-.lists-box th.number button { flex-direction: row-reverse; justify-content: start; }
+.lists-box th.number button { flex-direction: row-reverse; justify-content: flex-start; }
 .lists-box td > * { max-width: 100%; vertical-align: middle; }
 .lists-box td > span { display: inline-block; overflow: hidden; text-overflow: ellipsis; }
 .lists-box td > .kind-label, .lists-box td > a { display: inline-flex; }
 .lists-open { gap: 6px; color: inherit; font-weight: 600; text-decoration: none; scroll-margin: 60px 0 24px; }
 .lists-events .lists-open { font-weight: 400; }
-.lists-prefix { display: none; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+.lists-prefix { display: none; flex: 0 5 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
 .lists-pods .lists-prefix { display: inline; }
 .lists[data-ns] .lists-prefix { display: none; }
 .lists-link { min-width: 0; color: inherit; text-decoration: none; }
 .lists-link:hover { color: var(--accent); text-decoration: underline; }
 
 .lists-bang { display: inline-block; flex: none; }
+
+/* THE BOX AND THE MENU OF A ROW */
+.lists-box .lists-pick { width: 40px; padding: 0 0 0 12px; user-select: none; }
+.lists-box th.lists-pick { line-height: 0; }
+.lists-pick input { width: 16px; height: 16px; margin: 0; vertical-align: middle; accent-color: var(--accent); cursor: pointer; }
+.lists-pick input:disabled { cursor: default; opacity: .5; }
+.lists-box .lists-act { width: 112px; padding: 0 12px 0 0; text-align: right; }
+.lists-act .button { min-height: 28px; gap: 4px; padding: 0 6px 0 10px; border-color: var(--line); color: var(--accent); font-size: 13px; }
+.lists-box tbody tr:hover .lists-act .button, .lists-act .button:focus-visible { border-color: var(--line-strong); }
+.lists-act .button[aria-expanded=true] { background: var(--accent-soft); }
+.lists-box tbody tr[data-picked] td { background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface)); }
+.lists[data-picks] :is(tbody tr, .lists-open) { scroll-margin-bottom: 84px; } /* the bar of the selection */
 
 /* WIDTHS. Name and Message take the rest. */
 .lists-box .lists-icon { width: 36px; padding: 0 0 0 12px; }
@@ -59,34 +71,45 @@
 .lists-box .lists-state { width: 230px; }
 .lists-box .lists-restarts { width: 92px; }
 .lists-box .lists-workload, .lists-box .lists-node { width: 150px; }
+.lists-box .lists-cpu { width: 80px; }
+.lists-box .lists-memory { width: 104px; }
+.lists:not([data-usage]) :is(.lists-cpu, .lists-memory) { display: none; }
+.lists-memory .lists-bang { margin-left: 4px; vertical-align: -3px; }
 .lists-box .lists-type { width: 120px; }
 .lists-box .lists-address { width: 150px; }
 .lists-box .lists-ports { width: 160px; }
 .lists-events .lists-name { width: 260px; }
-.lists-events .lists-reason { width: 150px; }
+.lists-events .lists-reason { width: 290px; }
 .lists-box .lists-count { width: 76px; }
 .lists-box td > .lists-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 6px 0; white-space: normal; overflow-wrap: anywhere; }
 .lists-why { display: none; }
 
-@container lists (max-width: 930px) {
-  .lists-pods .lists-node, .lists-workloads .lists-images { display: none; }
-  .lists-services .lists-ns { display: none; }
-  .lists-services .lists-prefix { display: inline; }
+@container lists (max-width: 1310px) {
+  .lists[data-usage] .lists-pods .lists-node { display: none; }
 }
-@container lists (max-width: 800px) {
-  .lists-pods .lists-workload, .lists-events .lists-count { display: none; }
-  .lists-events .lists-reason { display: none; }
-  .lists-why { display: inline; }
+@container lists (max-width: 1100px) {
+  .lists-pods .lists-workload, .lists-workloads .lists-images { display: none; }
+}
+@container lists (max-width: 1000px) {
+  .lists-box .lists-cpu, .lists-pods .lists-node, .lists-services .lists-ns { display: none; }
+  .lists-services .lists-prefix { display: inline; }
   .lists-events .lists-name { width: 220px; }
+  .lists-events .lists-reason { width: 240px; }
+}
+@container lists (max-width: 860px) {
+  .lists-box .lists-memory, .lists-workloads .lists-ns, .lists-services .lists-ports, .lists-events :is(.lists-count, .lists-reason) { display: none; }
+  .lists-workloads .lists-prefix { display: inline; }
+  .lists-why { display: inline; }
 }
 @container lists (max-width: 720px) {
-  .lists-workloads .lists-ns, .lists-services .lists-ports { display: none; }
-  .lists-workloads .lists-prefix { display: inline; }
+  .lists-pods .lists-restarts, .lists-services .lists-type, .lists-workloads .lists-age { display: none; }
 }
 @container lists (max-width: 620px) {
-  .lists-pods .lists-restarts, .lists-services .lists-type, .lists-workloads .lists-age { display: none; }
   .lists-box .lists-state { width: 156px; } /* the label is enough: the open panel has the reason */
   .lists-state .muted { display: none; }
+  .lists-box .lists-act { width: 52px; }
+  .lists-act .button { width: 32px; padding: 0; }
+  .lists-act .button > span { display: none; } /* the button has its name for readers, and a title */
 }
 
 .lists-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; }
@@ -107,7 +130,13 @@
   .lists-chips:has(:focus-visible) { padding-block: 6px; }
   .lists-box thead { display: none; }
   .lists-box table, .lists-box tbody { display: block; }
-  .lists-box tbody tr { display: grid; grid-template: "icon name age" 24px "icon more ns" 20px / 32px minmax(0, 1fr) auto; column-gap: 8px; align-content: center; height: 60px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+  .lists-box tbody tr { display: grid; grid-template: "icon name age act" 24px "icon more ns act" 20px / 32px minmax(0, 1fr) auto 44px; column-gap: 8px; align-content: center; height: 60px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--line); }
+  .lists-box:is(.lists-pods, .lists-workloads) tbody tr { grid-template: "pick icon name age act" 24px "pick icon more ns act" 20px / 36px 24px minmax(0, 1fr) auto 44px; padding-left: 0; }
+  .lists-box tbody tr[data-picked] { background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface)); }
+  .lists .lists-box tbody td.lists-pick { display: grid; grid-area: pick; place-items: center; align-self: center; height: 58px; }
+  .lists-pick input { width: 20px; height: 20px; }
+  .lists .lists-box tbody td.lists-act { display: grid; grid-area: act; align-self: center; justify-items: end; width: 44px; }
+  .lists-act .button { width: 44px; min-height: 44px; }
   .lists-box tbody tr:last-child { border-bottom: 0; }
   .lists-box tbody tr:hover { background: var(--sunk); }
   .lists-box tbody tr[data-chosen] { background: var(--sunk); box-shadow: inset 3px 0 var(--accent); }
@@ -120,7 +149,7 @@
   .lists-box td.lists-name { grid-area: name; }
   .lists-box td.lists-age { display: block; grid-area: age; justify-self: end; color: var(--muted); }
   .lists-box td:is(.lists-state, .lists-message, .lists-pods) { grid-area: more; }
-  .lists-services tbody tr { grid-template-columns: 0 minmax(0, 1fr) auto; column-gap: 0; }
+  .lists-services tbody tr { grid-template-columns: 0 minmax(0, 1fr) auto 52px; column-gap: 0; }
   .lists-box .lists-open .lists-prefix { display: none; }
   .lists-box td > .lists-said { -webkit-line-clamp: 1; margin: 0; }
 }

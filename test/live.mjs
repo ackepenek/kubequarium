@@ -70,8 +70,8 @@ const passed = await inChrome(async ({ send, run, until, press, size, shot, chec
   await is('all containers write into one log (13)', 'new Set([...document.querySelectorAll(".log-name")].map((n) => n.textContent)).size === 2', 30_000);
 
   // The dialogs, never confirmed
-  await open('&v=workloads&sel=deployment/shop/web', 'document.querySelector(".panel-foot .button")');
-  await run('document.querySelector(".panel-foot .button").click()');
+  await open('&v=workloads&sel=deployment/shop/web', 'document.querySelector(".panel-actions .button")');
+  await run('document.querySelector(".panel-actions .button").click()');
   await is('the dialog names the context and the namespace (16)', `document.getElementById('dialog').open && ${text('.action-dialog-target')}.includes(${json(context)}) && ${text('.action-dialog-target')}.includes('shop')`);
   check('the command names the file and the context (16)', await run(`/^kubectl --kubeconfig '\\/.+' --context '.+' -n shop scale deployment\\/web --replicas=3$/.test(document.querySelector('.action-dialog-command code').textContent)`));
   const writable = await run(`${text('.topbar-lock')}.includes('Changes allowed')`);
@@ -79,6 +79,17 @@ const passed = await inChrome(async ({ send, run, until, press, size, shot, chec
   await shot('live-dialog');
   await press('Escape');
   await is('Esc closes only the dialog', '!document.getElementById("dialog").open && !document.getElementById("panel").hidden');
+
+  // What only the program knows: it hides values, and it never reads a Secret
+  const ask = (path, query) => run(`fetch('/api/${path}?' + new URLSearchParams(${json({ context, ...query })})).then(async (r) => ({ status: r.status, ...await r.json() }))`);
+  const web = await ask('object', { kind: 'Deployment', ns: 'shop', name: 'web' });
+  check('the YAML of a workload has no command', web.status === 200 && web.hidden > 0 && /kind: Deployment/.test(web.yaml) && !/tick/.test(web.yaml));
+  const settings = await ask('object', { kind: 'ConfigMap', ns: 'shop', name: 'web-settings' });
+  check('the YAML of a ConfigMap has names but no values', settings.status === 200 && /color: <hidden>/.test(settings.yaml) && !/teal|hello/.test(settings.yaml));
+  check('values need the key', (await ask('object', { kind: 'ConfigMap', ns: 'shop', name: 'web-settings', values: 1 })).code === 'badkey');
+  check('a Secret is refused', (await ask('object', { kind: 'Secret', ns: 'shop', name: 'any' })).code === 'invalid');
+  const maps = await ask('configmaps', { ns: 'shop' });
+  check('the ConfigMaps are listed with sizes', maps.items?.some((m) => m.id === 'shop/web-settings' && m.keys.some((k) => k.name === 'color' && k.bytes === 4)) && !/teal|hello/.test(json(maps)));
 
   // Nodes, a reload, a phone
   await open('&v=nodes', 'document.querySelector(".nodes-deck .boxes-pod")');

@@ -5,7 +5,7 @@ import { makeNode, makePod, makeWorkload } from '../../web/fixtures.js';
 import { IDLE, LOOP, MOVES, moveFor } from '../../web/motion.js';
 import { arrange, choose, keyOf } from '../../web/boxes.js';
 import { nodesText, podCount } from '../../web/nodes.js';
-import { CALM_MS, countText, goneText, groupsOf, helpText, inWords, isAllReady, settle, titleText } from '../../web/overview.js';
+import { calmStory, CALM_MS, countText, goneText, groupsOf, helpText, inWords, isAllReady, isSettled, lostText, matchText, settle, systemState, titleText } from '../../web/overview.js';
 import { isProblem, STATES } from '../../web/state.js';
 import { createStore } from '../../web/store.js';
 
@@ -74,8 +74,47 @@ test('the words of a card', () => {
   assert.equal(card('Job', ['failed'], {}), 'Failed');
   assert.equal(card('Rollout', ['ready', 'ready']), '2 of 2 ready');
   assert.equal(card('Pod', ['ready']), 'Ready');
-  assert.deepEqual([titleText(18, 6), titleText(18, 1), titleText(18, 0), titleText(1, 0), titleText(1, 1), titleText(0, 0), titleText(18, 0, 1), titleText(18, 2, 1)],
-    ['6 of 18 pods need help', '1 of 18 pods needs help', 'All 18 pods are fine', 'The pod is fine', 'The pod needs help', 'No pods', '1 node needs help', '2 of 18 pods need help']);
+});
+
+test('the title counts the things of the list, and a starting pod is not fine', () => {
+  const many = { total: 34 }, one = { total: 1 };
+  assert.equal(titleText({ nodes: 2, workloads: 9 }, many), '11 things need help: 2 nodes, 9 workloads');
+  assert.equal(titleText({ nodes: 1, workloads: 1, pods: 1 }, { total: 34, ns: 'shop' }), '3 things in shop need help: 1 node, 1 workload, 1 pod');
+  assert.deepEqual([titleText({ workloads: 3 }, many), titleText({ workloads: 1 }, { total: 4, ns: 'shop' }), titleText({ nodes: 1 }, many), titleText({ nodes: 1 }, { total: 4, ns: 'shop' })],
+    ['3 workloads need help', '1 workload in shop needs help', '1 node needs help', '1 node with pods of shop needs help']);
+  assert.deepEqual([titleText({}, many), titleText({}, one), titleText({}, { total: 0 }), titleText({}, { total: 34, waiting: 2 }), titleText({}, { total: 34, waiting: 1, ns: 'shop' })],
+    ['All 34 pods are fine', 'The pod is fine', 'No pods', 'Nothing needs help, 2 are not ready yet', 'Nothing in shop needs help, 1 is not ready yet']);
+});
+
+test('settled: every pod is ready or finished, and none is missing', () => {
+  const settled = (kind, states, desired) => isSettled({ kind, workload: { desired }, pods: pods(states) }, stateOf);
+  assert.deepEqual([settled('Deployment', ['ready', 'ready'], 2), settled('Deployment', [], 0), settled('CronJob', [], 0), settled('Job', ['done'], 1), settled('Job', [], 1)], [true, true, true, true, true]);
+  assert.deepEqual([settled('Deployment', ['ready', 'starting'], 2), settled('Deployment', ['ready'], 2), settled('Deployment', ['leaving'], 1), settled('Job', ['warming'], 1)], [false, false, false, false]);
+});
+
+test('the gull says that all is well only about what it saw', () => {
+  assert.equal(calmStory(0, true).title, 'All is well');
+  assert.match(calmStory(0, false).text, /could not look at the nodes/);
+  assert.deepEqual([calmStory(2, true).title, calmStory(2, true).scene], ['Nothing needs help', 'wait']);
+  assert.match(calmStory(1, true).text, /^1 workload is not ready yet/);
+});
+
+test('the line of a search', () => {
+  const say = (found) => matchText('web', { pods: 0, empty: 0, nodes: 0, ...found });
+  assert.deepEqual([say({ pods: 3 }), say({ pods: 1 }), say({ empty: 1 }), say({ pods: 2, nodes: 1 })], ['3 pods match "web"', '1 pod matches "web"', '1 workload matches "web"', '2 pods and 1 node match "web"']);
+});
+
+test('pods that are lost with a node do not bring their workload into the list', () => {
+  const troubled = new Map([['a', { tone: 'bad', since: null }]]), isLost = (pod) => pod.lost;
+  const cards = (...states) => [{ id: 'a', pods: pods(states).map((pod) => ({ ...pod, lost: pod.state === 'unknown' })) }];
+  assert.equal(settle(troubled, cards('ready', 'unknown'), stateOf, 0, isLost), null);
+  assert.equal(troubled.size, 0, 'it leaves the list at once, because the node is there');
+  settle(troubled, cards('crash', 'unknown'), stateOf, 0, isLost);
+  assert.equal(troubled.get('a').tone, 'bad', 'its own problem counts');
+  settle(troubled, [{ id: 'b', pods: pods(['unknown']) }], stateOf, 0);
+  assert.ok(troubled.has('b'), 'unknown, but the node answers');
+  assert.deepEqual([lostText('3 of 4 ready', 1, ['node-d']), lostText('Unknown', 1, ['node-d'])], ['3 of 4 ready, 1 lost with node-d', 'Lost with node-d']);
+  assert.deepEqual([systemState({ listed: 0, lost: 0, waiting: 0 }), systemState({ listed: 1, lost: 1, waiting: 2 })], ['all fine', '1 in the list above, 1 with pods on a lost node, 2 not ready yet']);
 });
 
 test('a workload is all ready only with all its pods', () => {

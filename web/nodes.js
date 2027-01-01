@@ -2,9 +2,11 @@
 import { arrange, choose, createBoxes, createNews, createRow, createWaiting, focusFirstBox, isOtherPick, keyOf, nothingMatches, putInOrder, setText, showMessage } from './boxes.js';
 import { icon } from './icons.js';
 import { swap } from './motion.js';
+import { objectItems } from './object-menu.js';
 import { cabin, hull, wave } from './scene-art.js';
 import { isOld, matches, nodeState, podState } from './state.js';
 import { bytes, count, draw, el, longName } from './ui.js';
+import { loadOf, NEAR, usageProblem, usedText } from './usage.js';
 
 // The form next to colour and words.
 const stateIcon = (node, tone) => (tone === 'bad' ? 'close' : node.unschedulable ? 'lock' : tone === 'warn' ? 'down' : 'check');
@@ -22,19 +24,30 @@ export function nodesText(nodes) {
 
 // deck: the place for the boxes.
 export function createShip(deck) {
+  const actions = el('button', { class: 'button overview-actions nodes-actions', type: 'button', 'aria-haspopup': 'menu' }, 'Actions', draw(icon('chevron', 12)));
   const parts = { name: el('span', { class: 'nodes-name' }), state: el('span', { class: 'nodes-state small' }), hull: el('div', { class: 'nodes-hull' }), facts: el('p', { class: 'nodes-facts small muted number' }) };
   const water = draw(wave());
   water.classList.add('nodes-wave');
   const ship = el('div', { class: 'nodes-ship' }, draw(cabin()), deck, parts.hull);
   const root = el('article', { class: 'nodes-card' },
-    el('header', { class: 'nodes-head' }, parts.name, parts.state),
+    el('header', { class: 'nodes-head' }, parts.name, parts.state, actions),
     el('div', { class: 'nodes-sea' }, ship, water), parts.facts);
   let shown = '';
   return {
     root,
-    update(node, facts, open) {
-      const { tone, text } = nodeState(node);
-      if (!parts.name.firstChild) parts.name.append(el('button', { class: 'nodes-open', type: 'button', onclick: open }, longName(node.name)));
+    // load: from 0 to 1. A loaded ship lies deeper in the water.
+    update(node, facts, open, load = 0) {
+      const { tone, text } = nodeState(node), depth = String(Math.round(load * 10) / 10);
+      if (root.dataset.load !== depth) {
+        root.dataset.load = depth;
+        root.style.setProperty('--load', depth);
+      }
+      parts.facts.classList.toggle('muted', load < NEAR);
+      parts.facts.classList.toggle('tone-warn', load >= NEAR);
+      if (!parts.name.firstChild) {
+        parts.name.append(el('button', { class: 'nodes-open', type: 'button', onclick: open }, longName(node.name)));
+        actions.setAttribute('aria-label', `Actions of ${node.name}`);
+      }
       setText(parts.facts, facts);
       if (shown === tone + text) return;
       if (!shown.startsWith(tone)) swap(parts.hull, draw(hull(tone)));
@@ -101,7 +114,7 @@ export function mount(root, ctx) {
     const forbidden = kinds.node.error?.code === 'forbidden', reading = phase === 'loading' && !all.length;
 
     setText(title, reading ? 'Reading the cluster' : forbidden ? 'Nodes' : count(all.length, 'node'));
-    setText(note, all.length ? nodesText(all) : '');
+    setText(note, all.length ? [nodesText(all), usageProblem(store)].filter(Boolean).join('. ') : '');
     waiting.show(reading);
     page.classList.toggle('nodes-old', isOld(store.status));
     boxes.stage.run(!isOld(store.status));
@@ -123,8 +136,9 @@ export function mount(root, ctx) {
       ship.row.stack.toggleAttribute('data-small', ship.size === 20);
       const hidden = fillRow(ship.row, own, ship.size, MOST_ON_SHIP, options);
       setText(ship.more, hidden ? `+${hidden}` : '');
-      const facts = [node.version, node.cpu && `${node.cpu} CPU`, bytes(node.memoryMi), podCount(own.length, node, readNs)].filter(Boolean).join(' · ');
-      ship.update(node, facts, () => nav.go({ sel: { kind: 'node', ns: '', name: node.name } }));
+      const load = loadOf(node, store), used = (share) => (load ? `, ${usedText(share)}` : '');
+      const facts = [node.version, node.cpu && `${node.cpu} CPU${used(load?.cpu)}`, node.memoryMi && `${bytes(node.memoryMi)}${used(load?.mem)}`, podCount(own.length, node, readNs)].filter(Boolean).join(' · ');
+      ship.update(node, facts, () => nav.go({ sel: { kind: 'node', ns: '', name: node.name } }), load?.load);
     });
     putInOrder(fleet, shown.map((node) => ships.get(node.name).root));
     boxes.show();
@@ -132,8 +146,19 @@ export function mount(root, ctx) {
     fresh = !kinds.pod.syncs;
   }
 
+  // The menu of a ship: the right button, the menu key, a long press, and "m" of help.js. The boxes have their own.
+  function openMenu(event, button) {
+    const root = !event.defaultPrevented && event.target.closest('.nodes-card'), name = root && [...ships].find(([, ship]) => ship.root === root)?.[0];
+    if (!name) return;
+    event.preventDefault();
+    ctx.menu.open({ anchor: root.querySelector(button), title: name, items: objectItems(ctx, { kind: 'node', ns: '', name }) });
+  }
+  page.addEventListener('contextmenu', (event) => openMenu(event, event.target.closest('.nodes-actions') ? '.nodes-actions' : '.nodes-open'));
+  // The buttons "Actions" of all ships
+  page.addEventListener('click', (event) => { if (event.detail < 2 && event.target.closest('.nodes-actions')) openMenu(event, '.nodes-actions'); });
+
   const offStore = store.on((changed) => {
-    if (['pod', 'node', 'status'].some((kind) => changed.has(kind))) update(isNews());
+    if (['pod', 'node', 'usage', 'status'].some((kind) => changed.has(kind))) update(isNews());
   });
   const offNav = nav.on((next) => {
     const other = isOtherPick(next, route);

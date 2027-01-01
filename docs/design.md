@@ -739,7 +739,9 @@ Writing, in a **separate** ClusterRole `kubequarium-write`, and a separate trans
 
 New fields in the browser: pod uid, labels, IP, creation time, conditions, and the containers with state. Workload selector, conditions, images, generations. Service address, ports, selector. Node version, capacity, conditions. The paths of the kubeconfig files, but never their content. **Never:** environment values, commands and arguments, annotations (they can hold a full copy of the object with its environment), volumes, Secrets. ConfigMap and Secret names may appear in Kubernetes messages. README must say "API server address" instead of "Addresses", because pod and service addresses are shown now.
 
-Not read on purpose: ReplicaSets, EndpointSlices, autoscalers, metrics. "Pods of a service" is a match of labels, and the UI says "match", not "endpoints".
+CPU and memory come from Metrics Server (`metrics.k8s.io`), every 15 s, because it has no watch. They are extra: without them the status of the connection stays the same, the boxes stay empty, and the page says why. A box fills in steps of 10 percent of the memory limit of its fullest container. From 90 percent it is yellow and sweats, but it is not in the list of problems: only the gull tells it. A ship lies deeper with the larger share of CPU and memory.
+
+Not read on purpose: EndpointSlices, autoscalers. ReplicaSets and ControllerRevisions are read only for the History tab, see `design-rollout.md`. "Pods of a service" is a match of labels, and the UI says "match", not "endpoints".
 
 ### 8.4 Limits and safety
 
@@ -955,7 +957,7 @@ ui.js: el(tag, props, ...children), draw(svgText) -> Element, longName(name) -> 
 | Mount point in `web/index.html` | Module | Owner |
 |---|---|---|
 | `#picker` | `web/picker.js` | B |
-| `#topbar`. Under 800 px also `#menu-start` (namespace) and `#menu-end` (motion, theme, help) | `web/topbar.js` | B |
+| `#topbar`. Under 800 px it has two rows, the second with namespace, motion, theme and help | `web/topbar.js` | B |
 | `#notice`: bars of 4.10, the question of flow F, and the bar with the buttons of `source.tools`. `data-full` on it hides `#view`, for a full view | `web/notice.js` | B |
 | `#view` when overview | `web/overview.js` | C |
 | `#view` when nodes | `web/nodes.js` | C |

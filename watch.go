@@ -45,6 +45,7 @@ func watchCluster(ctx context.Context, c kubernetes.Interface, ns, only string, 
 	all.Go(func() { follow(ctx, "namespace", "", namespaces, toNamespace, send) })
 	all.Go(func() { follow(ctx, "node", "", c.CoreV1().Nodes(), toNode, send) })
 	all.Go(func() { follow(ctx, "service", "", c.CoreV1().Services(ns), toService, send) })
+	all.Go(func() { follow(ctx, "ingress", "", c.NetworkingV1().Ingresses(ns), toIngress, send) })
 	all.Go(func() { follow(ctx, "event", "", c.CoreV1().Events(ns), toEvent, send) })
 	all.Go(func() { follow(ctx, "pod", "", c.CoreV1().Pods(ns), toPod, send) })
 	all.Go(func() { follow(ctx, "workload", "Deployment", c.AppsV1().Deployments(ns), fromDeployment, send) })
@@ -52,6 +53,7 @@ func watchCluster(ctx context.Context, c kubernetes.Interface, ns, only string, 
 	all.Go(func() { follow(ctx, "workload", "DaemonSet", c.AppsV1().DaemonSets(ns), fromDaemonSet, send) })
 	all.Go(func() { follow(ctx, "workload", "Job", c.BatchV1().Jobs(ns), fromJob, send) })
 	all.Go(func() { follow(ctx, "workload", "CronJob", c.BatchV1().CronJobs(ns), fromCronJob, send) })
+	all.Go(func() { followUsage(ctx, c, ns, send) })
 	all.Wait()
 }
 

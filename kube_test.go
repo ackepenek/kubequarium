@@ -68,7 +68,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out.Encode(map[string]any{"type": "ADDED", "object": o})
 	}
 	// The mark that everything was sent. The informer reads only its annotation and version.
-	kinds := map[string]string{"nodes": "Node", "namespaces": "Namespace", "services": "Service", "events": "Event", "deployments": "Deployment",
+	kinds := map[string]string{"nodes": "Node", "namespaces": "Namespace", "services": "Service", "ingresses": "Ingress", "events": "Event", "deployments": "Deployment",
 		"statefulsets": "StatefulSet", "daemonsets": "DaemonSet", "jobs": "Job", "cronjobs": "CronJob"}
 	version := "v1"
 	if k, ok := kinds[r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]]; ok {
@@ -152,6 +152,9 @@ func events(t *testing.T, k *kube, path string, enough func(line string) bool) [
 		if !ok {
 			continue
 		}
+		if strings.HasPrefix(line, `{"kind":"usage"`) { // it comes at any moment, see metrics_test.go
+			continue
+		}
 		lines = append(lines, line)
 		if enough(line) {
 			return lines
@@ -182,14 +185,53 @@ func TestReadOnly(t *testing.T) {
 		{"GET", "", "/api/v1/namespaces/shop/services", true},
 		{"GET", "", "/api/v1/namespaces/shop/events", true},
 		{"GET", "", "/api/v1/namespaces/shop/pods/web-1", true},
+		{"GET", "", "/api/v1/nodes/n1.example", true},
+		{"GET", "", "/api/v1/namespaces/shop/services/web", true},
+		{"GET", "", "/api/v1/namespaces/shop/configmaps/x", true},
+		{"GET", "", "/api/v1/configmaps", true},
+		{"GET", "", "/api/v1/namespaces/shop/configmaps", true},
+		{"GET", "", "/apis/batch/v1/namespaces/shop/jobs/done", true},
+		{"GET", "", "/apis/batch/v1/namespaces/shop/cronjobs/report", true},
+		{"GET", "", "/apis/networking.k8s.io/v1/ingresses", true},
+		{"GET", "", "/apis/networking.k8s.io/v1/namespaces/shop/ingresses", true},
+		{"GET", "", "/apis/networking.k8s.io/v1/namespaces/shop/ingresses/web", true},
+		{"GET", "", "/apis/networking.k8s.io/v1/namespaces/shop/ingresses/web/status", false},
+		{"GET", "", "/apis/networking.k8s.io/v1/namespaces/shop/networkpolicies", false},
+		{"GET", "", "/apis/networkingXk8s.io/v1/ingresses", false},
+		{"GET", "", "/apis/networking.k8s.io/v1/ingresses/web", false},
+		{"POST", "", "/apis/networking.k8s.io/v1/namespaces/shop/ingresses", false},
+		{"DELETE", "", "/apis/networking.k8s.io/v1/namespaces/shop/ingresses/web", false},
+		{"PUT", "", "/api/v1/namespaces/shop/configmaps/x", false},
+		{"POST", "", "/api/v1/namespaces/shop/pods/web-1/eviction", false},
+		{"PATCH", "", "/api/v1/nodes/n1", false},
+		{"GET", "", "/api/v1/nodes/n1/proxy", false},
+		{"GET", "", "/api/v1/secrets/configmaps", false},
+		{"GET", "", "/api/v1/namespaces/shop/configmaps/../secrets/db", false},
+		{"GET", "", "/api/v1/namespaces/shop/configmaps/..%2Fsecrets%2Fdb", false},
+		{"GET", "", "/api/v1/watch/secrets", false},
+		{"GET", "", "/apis/v1/namespaces/shop/secrets/db", false},
 		{"GET", "", "/api/v1/namespaces/shop/pods/web-1/log", true},
 		{"GET", "", "/apis/apps/v1/deployments", true},
 		{"GET", "", "/apis/apps/v1/statefulsets", true},
 		{"GET", "", "/apis/apps/v1/namespaces/shop/daemonsets", true},
 		{"GET", "", "/apis/apps/v1/namespaces/shop/deployments/web", true},
 		{"GET", "", "/apis/apps/v1/namespaces/shop/statefulsets/db", true},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/daemonsets/agent", true},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/replicasets", true},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/controllerrevisions", true},
+		{"GET", "", "/apis/apps/v1/replicasets", false},
+		{"GET", "", "/apis/apps/v1/controllerrevisions", false},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/replicasets/web-abc", false},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/controllerrevisions/db-abc", false},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/daemonsets/agent/status", false},
+		{"GET", "", "/apis/apps/v1/namespaces/shop/daemonsets/a%2Fb", false},
 		{"GET", "", "/apis/batch/v1/jobs", true},
 		{"GET", "", "/apis/batch/v1/namespaces/shop/cronjobs", true},
+		{"GET", "", "/apis/metrics.k8s.io/v1beta1/pods", true},
+		{"GET", "", "/apis/metrics.k8s.io/v1beta1/namespaces/shop/pods", true},
+		{"GET", "", "/apis/metrics.k8s.io/v1beta1/nodes", true},
+		{"GET", "", "/apis/metrics.k8s.io/v1beta1/namespaces/shop/nodes", false},
+		{"GET", "", "/apis/metricsXk8s.io/v1beta1/pods", false},
 		{"GET", "/k8s/clusters/c-1", "/k8s/clusters/c-1/api/v1/pods", true},
 		{"GET", "/k8s/clusters/c-1", "/api/v1/pods", false},
 		{"GET", "/k8s/clusters/c-1", "/k8s/clusters/c-2/api/v1/pods", false},
@@ -197,8 +239,6 @@ func TestReadOnly(t *testing.T) {
 		{"GET", "", "/api/v1/secrets", false},
 		{"GET", "", "/api/v1/namespaces/shop/secrets", false},
 		{"GET", "", "/api/v1/namespaces/shop/secrets/db", false},
-		{"GET", "", "/api/v1/configmaps", false},
-		{"GET", "", "/api/v1/namespaces/shop/configmaps/x", false},
 		{"GET", "", "/api/v1/namespaces/shop/pods/web-1/exec", false},
 		{"GET", "", "/api/v1/namespaces/shop/pods/web-1/attach", false},
 		{"GET", "", "/api/v1/namespaces/shop/pods/web-1/portforward", false},
@@ -219,6 +259,8 @@ func TestReadOnly(t *testing.T) {
 		{"DELETE", "", "/api/v1/namespaces/shop/pods/web-1", false},
 		{"PATCH", "", "/apis/apps/v1/namespaces/shop/deployments/web", false},
 		{"PATCH", "", "/apis/apps/v1/namespaces/shop/deployments/web/scale", false},
+		{"PATCH", "", "/apis/apps/v1/namespaces/shop/daemonsets/agent", false},
+		{"DELETE", "", "/apis/apps/v1/namespaces/shop/replicasets", false},
 	} {
 		next := &countTrips{}
 		r := httptest.NewRequest(c.method, "https://cluster"+c.path, nil)
@@ -263,7 +305,7 @@ func TestLocalOnly(t *testing.T) {
 	if w := get("127.0.0.1:7878", "/api/info", "same-origin"); w.Code != 200 || !strings.Contains(w.Body.String(), `"cluster":"cluster-a"`) {
 		t.Errorf("info: %d %s", w.Code, w.Body)
 	}
-	for _, path := range []string{"/", "/api/info", "/api/watch?context=a", "/api/log?context=a"} {
+	for _, path := range []string{"/", "/api/info", "/api/watch?context=a", "/api/log?context=a", "/api/history?context=a", "/api/object?context=a", "/api/configmaps?context=a"} {
 		for _, host := range []string{"evil.example", "127.0.0.1.evil.example:7878", "192.168.1.5:7878", "[::1]:7878", ""} {
 			if w := get(host, path, "same-origin"); w.Code != 403 {
 				t.Errorf("%s with the host %q got %d", path, host, w.Code)
@@ -271,8 +313,10 @@ func TestLocalOnly(t *testing.T) {
 		}
 	}
 	for _, site := range []string{"cross-site", "same-site"} {
-		if w := get("127.0.0.1:7878", "/api/watch?context=a", site); w.Code != 403 {
-			t.Errorf("%s got %d", site, w.Code)
+		for _, path := range []string{"/api/watch?context=a", "/api/object?context=a", "/api/configmaps?context=a"} {
+			if w := get("127.0.0.1:7878", path, site); w.Code != 403 {
+				t.Errorf("%s: %s got %d", path, site, w.Code)
+			}
 		}
 		if w := get("localhost:7878", "/", site); w.Code != 200 {
 			t.Errorf("a link to the page got %d", w.Code)
@@ -385,7 +429,7 @@ func TestWatchSendsAllKindsWithoutSecrets(t *testing.T) {
 		p.Spec.Volumes = []corev1.Volume{{Name: "hidden-volume"}}
 	})
 	api.objects["/api/v1/pods"] = []any{pod}
-	kinds := 10
+	kinds := 11
 	lines := events(t, openKube(t, writeConfig(t, "a="+api.URL), ""), "/api/watch?context=a", func(line string) bool {
 		if strings.Contains(line, `"SYNCED"`) {
 			kinds--
@@ -397,7 +441,7 @@ func TestWatchSendsAllKindsWithoutSecrets(t *testing.T) {
 		t.Errorf("a secret is in the stream: %s", all)
 	}
 	for _, want := range []string{`{"kind":"pod","type":"SET","object":{"id":"shop/web-abc-1"`, `{"kind":"namespace","type":"SYNCED"}`, `{"kind":"node","type":"SYNCED"}`,
-		`{"kind":"service","type":"SYNCED"}`, `{"kind":"event","type":"SYNCED"}`, `{"kind":"pod","type":"SYNCED"}`,
+		`{"kind":"service","type":"SYNCED"}`, `{"kind":"ingress","type":"SYNCED"}`, `{"kind":"event","type":"SYNCED"}`, `{"kind":"pod","type":"SYNCED"}`,
 		`{"kind":"workload","type":"SYNCED","source":"Deployment"}`, `{"kind":"workload","type":"SYNCED","source":"StatefulSet"}`,
 		`{"kind":"workload","type":"SYNCED","source":"DaemonSet"}`, `{"kind":"workload","type":"SYNCED","source":"Job"}`, `{"kind":"workload","type":"SYNCED","source":"CronJob"}`} {
 		if !strings.Contains(all, want) {
@@ -425,10 +469,11 @@ func TestNamespaceFlagLimitsReading(t *testing.T) {
 	if len(api.seen()) != 0 {
 		t.Fatalf("the cluster got %v", api.seen())
 	}
-	events(t, k, "/api/watch?context=a", after(10))
+	events(t, k, "/api/watch?context=a", after(11))
 	for _, r := range api.seen() {
 		if !strings.HasPrefix(r.path, "/api/v1/namespaces/shop/") && !strings.HasPrefix(r.path, "/apis/apps/v1/namespaces/shop/") &&
-			!strings.HasPrefix(r.path, "/apis/batch/v1/namespaces/shop/") && r.path != "/api/v1/nodes" &&
+			!strings.HasPrefix(r.path, "/apis/batch/v1/namespaces/shop/") && r.path != "/apis/networking.k8s.io/v1/namespaces/shop/ingresses" && r.path != "/api/v1/nodes" &&
+			r.path != metricsAPI+"namespaces/shop/pods" && r.path != metricsAPI+"nodes" &&
 			!(r.path == "/api/v1/namespaces" && strings.Contains(r.query, "metadata.name%3Dshop")) {
 			t.Errorf("read outside of the namespace: %v", r)
 		}
@@ -609,10 +654,16 @@ func TestClusterFile(t *testing.T) {
 			if rule.APIGroups[0] != "" {
 				root = "/apis/" + rule.APIGroups[0] + "/v1/"
 			}
+			if rule.APIGroups[0] == "metrics.k8s.io" {
+				root = metricsAPI
+			}
 			for _, resource := range rule.Resources {
 				path := root + resource
 				if resource == "pods/log" {
 					path = root + "namespaces/shop/pods/web-1/log"
+				}
+				if resource == "replicasets" || resource == "controllerrevisions" {
+					path = root + "namespaces/shop/" + resource // never in all namespaces
 				}
 				if !allowed.MatchString(path) {
 					t.Errorf("the role allows %s, but the program does not use it", path)
@@ -623,7 +674,7 @@ func TestClusterFile(t *testing.T) {
 			}
 		}
 	}
-	for _, kind := range []string{"Service", "StatefulSet", "DaemonSet", "CronJob", "Pod", "Job"} {
+	for _, kind := range []string{"Service", "StatefulSet", "DaemonSet", "CronJob", "Pod", "Job", "Ingress", "ConfigMap", "PodDisruptionBudget"} {
 		if count[kind] == 0 {
 			t.Errorf("no %s", kind)
 		}

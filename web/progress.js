@@ -8,7 +8,7 @@ const UNCLEAR_MS = 60_000; // long enough to read, also for a change that has no
 const LONG_MS = 5 * 60_000;
 
 const accepted = new Map(); // id of the object -> { action, result, since, end }
-const idOf = ({ kind, ns, name }) => (kind === 'Pod' ? `${ns}/${name}` : `${kind}/${ns}/${name}`);
+const idOf = ({ kind, ns, name }) => (kind === 'Node' ? name : kind === 'Pod' ? `${ns}/${name}` : `${kind}/${ns}/${name}`);
 
 const isFinished = {
   Deployment: (w) => w.updated === w.desired && w.replicas === w.updated && w.available === w.desired,
@@ -22,10 +22,20 @@ function isScaled(w, replicas) {
   return w.kind === 'StatefulSet' ? w.replicas === replicas && w.available === replicas : isFinished.Deployment(w);
 }
 
-// object is the workload, or the pod of a "delete", as the browser knows it now. null: it is gone.
+// Nothing has to run for this. The workload shows it, or it does not.
+function judgePause(paused, { generation }, object) {
+  if (!object) return 'unclear';
+  if (object.generation < generation) return 'waiting';
+  if (object.paused === paused) return 'done';
+  return generation === null || object.generation > generation ? 'unclear' : 'waiting';
+}
+
+// object is the workload, the node, or the pod of a "delete" or "evict", as the browser knows it now. null: it is gone.
 // Returns 'waiting', 'running', 'done', 'stuck', 'unclear' or 'ondelete'.
 export function judge(action, result, object) {
-  if (action.verb === 'delete') return object && (!action.uid || object.uid === action.uid) ? 'running' : 'done';
+  if (action.verb === 'cordon' || action.verb === 'uncordon') return !object ? 'unclear' : object.unschedulable === (action.verb === 'cordon') ? 'done' : 'waiting';
+  if (action.verb === 'delete' || action.verb === 'evict') return object && (!action.uid || object.uid === action.uid) ? 'running' : 'done';
+  if (action.verb === 'pause' || action.verb === 'resume') return judgePause(action.verb === 'pause', result, object);
   if (!object || result.generation === null || object.generation > result.generation) return 'unclear';
   if (object.generation < result.generation || object.observedGeneration < object.generation) return 'waiting';
   if (object.conditions.some((c) => c.type === 'Progressing' && c.status === 'False')) return 'stuck';
@@ -44,11 +54,11 @@ export function track(action, result, now = Date.now()) {
 export const forget = () => accepted.clear();
 
 function objectOf({ kind, uid, ...rest }, store) {
-  const object = (kind === 'Pod' ? store.pods : store.workloads).get(idOf({ kind, ...rest })) || null;
-  return object && uid && object.uid !== uid ? null : object;
+  const object = ({ Pod: store.pods, Node: store.nodes }[kind] || store.workloads).get(idOf({ kind, ...rest })) || null;
+  return object?.uid && uid && object.uid !== uid ? null : object; // a node comes without a uid
 }
 
-const isRead = ({ kind }, store) => store.status.kinds[kind === 'Pod' ? 'pod' : `workload/${kind}`].synced;
+const isRead = ({ kind }, store) => store.status.kinds[{ Pod: 'pod', Node: 'node' }[kind] || `workload/${kind}`].synced;
 
 // The state of an entry now, or null if there is nothing more to say. "Done" stays "Done".
 function look(id, store, now) {
@@ -79,11 +89,11 @@ function scaling(w, replicas) {
   return w.replicas > replicas ? `Scaling: ${w.replicas} pods now, ${replicas} wanted` : `Scaling: ${w.ready} of ${replicas} ready`;
 }
 
-function restarting(w) {
+function replacing(w, what) {
   const wanted = Math.max(0, w.desired - w.partition);
   // Kubernetes does not count new pods that are ready. Old ones may be ready, so this is the number that is sure.
   const ready = Math.max(0, w.available - Math.max(0, w.replicas - w.updated));
-  return `Restarting: ${Math.min(ready, wanted)} of ${wanted} new pods ready`;
+  return `${what}: ${Math.min(ready, wanted)} of ${wanted} new pods ready`;
 }
 
 // id of a workload or a pod. Returns { text, tone, done } or null if nothing runs.
@@ -98,6 +108,6 @@ export function progress(id, store, now = Date.now()) {
   if (verdict === 'ondelete') return say(`Saved. A pod changes only when you delete it: ${object.updated} of ${object.desired} are new.`, 'calm');
   if (now - since >= LONG_MS) return say('This takes long. See the pods.', 'warn');
   if (verdict === 'waiting') return say('Waiting for Kubernetes', 'wait');
-  if (action.verb === 'delete') return say(object.phase === 'Terminating' ? 'The pod is leaving' : 'Waiting for Kubernetes', 'wait');
-  return say(action.verb === 'scale' ? scaling(object, action.replicas) : restarting(object), 'wait');
+  if (action.verb === 'delete' || action.verb === 'evict') return say(object.phase === 'Terminating' ? 'The pod is leaving' : 'Waiting for Kubernetes', 'wait');
+  return say(action.verb === 'scale' ? scaling(object, action.replicas) : replacing(object, action.verb === 'rollback' ? 'Going back' : 'Restarting'), 'wait');
 }

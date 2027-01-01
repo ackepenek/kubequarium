@@ -19,7 +19,7 @@ const SPY = `{
     if (slot || row) window.moves.push({ row: Boolean(row), name: slot?.getAttribute('aria-label'), duration: options.duration ?? options, at: performance.now() + (options.delay || 0) });
     return animate.call(this, frames, options);
   };
-  window.boxes = () => [...document.querySelectorAll('#view .boxes-pod:not([aria-hidden])')];
+  window.boxes = () => [...document.querySelectorAll('#view .boxes-pod:not([aria-hidden], .overview-figure)')]; // on shelves and ships
   window.box = (name) => boxes().find((b) => b.getAttribute('aria-label').startsWith(name));
   window.running = () => document.getElementById('view').getAnimations({ subtree: true }).length;
   window.places = () => new Map(boxes().map((b) => { const r = b.getBoundingClientRect(); return [b, r.left + ' ' + r.top]; }));
@@ -73,7 +73,9 @@ const sections = {
     await live('n=18&light');
     const once = '(names => new Set(names).size === names.length)([...document.querySelectorAll(".overview-row, .overview-place")].map((n) => n.querySelector("b, .overview-open").textContent + (n.closest("section")?.ariaLabel ?? "")))';
     check('each workload stands in one place', await run(once));
-    check('one loud box for each row, and none on a shelf', await run('[...document.querySelectorAll("#view .fig:not(.quiet)")].filter((f) => !f.closest(".guide")).length === document.querySelectorAll(".overview-row .fig").length && document.querySelectorAll(".overview-row .fig").length > 2'));
+    check('one loud box for each row, and on a shelf only those that are lost with a node', await run('(loud => loud.every((f) => f.closest(".overview-item") || f.closest(".boxes-pod").getAttribute("aria-label").includes("Unknown")) && loud.filter((f) => f.closest(".overview-item")).length === document.querySelectorAll(".overview-item .fig").length && document.querySelectorAll(".overview-item .fig").length > 2)([...document.querySelectorAll("#view .fig:not(.quiet)")].filter((f) => !f.closest(".guide")))'));
+    check('a pod that is lost with its node is told in the row of the node', await run('(row => row.innerText.includes("far-away") && row.innerText.includes("1 pod lost"))([...document.querySelectorAll(".overview-row")].find((r) => r.innerText.startsWith("node-c"))) && ![...document.querySelectorAll(".overview-row")].some((r) => r.innerText.startsWith("far-away")) && /lost with node-c/i.test(box("far-away").closest(".overview-place").innerText)'));
+    check('the title, the guide and the list count the same', await run('(([, all, nodes, workloads]) => Number(all) === Number(nodes) + Number(workloads) && document.querySelector(".guide-place").innerText === "1 of " + all && document.querySelector(".overview-all").innerText === "Show " + (all - document.querySelectorAll(".overview-row").length) + " more")(document.querySelector("h1").innerText.match(/^(\\d+) things need help: (\\d+) nodes, (\\d+) workloads$/))'));
     check('no scenery', await run('![...document.querySelectorAll("#view :is(.water, .wave, .crane, .rail, .quay)")].some((n) => n.checkVisibility())'));
     check('the columns stand in line', await run('["label", "why", "number"].every((c) => new Set([...document.querySelectorAll(".overview-" + c)].filter((n) => n.closest(".overview-row")).map((n) => Math.round(n.getBoundingClientRect().left))).size === 1)'));
     await run('[...document.querySelectorAll(".overview-help + .overview-all")].filter((b) => !b.hidden).forEach((b) => b.click()); moves.length = 0; bench.change("ready")');
@@ -105,16 +107,19 @@ const sections = {
     check('new data does not start the cartoon again', await run('kept.isConnected'));
     await click('Show me what to do');
     check('the panel has the cartoon, and only one plays', await until(`document.querySelector(".panel-story") && ${plays('.panel-story')} && !(${plays('.guide')})`));
+    check('an older version is offered first', await until('(now => now?.innerText.includes("Go back to") && now.innerText.includes("Show other ways"))(document.querySelector(".panel-now"))')); // the history is read first
+    await click('Show other ways');
+    check('then the log', await until('document.querySelector(".panel-now .button")?.innerText === "Read the log"'));
     await click('Read the log');
     check('the log has a hint', await until('document.querySelector(".panel-hint") && bench.nav.get().tab === "logs"'));
     await click('Next step');
-    check('the next step is open', await until('document.querySelector(".panel-now strong")?.innerText === "Tell the people who made it" && document.querySelectorAll(".panel-past").length === 1'));
+    check('the next step is open', await until('document.querySelector(".panel-now strong")?.innerText === "Tell the people who made it" && [...document.querySelectorAll(".panel-past")].some((s) => s.innerText.includes("Read its last words"))'));
     await run('window.copied = ""; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { copied = text; } } }); document.querySelector(".panel-now .button").focus()');
     await click('Copy a message');
     check('the message has the facts', await until('/crash-[^]*Exit code: 3[^]*What to try/.test(copied)'));
     check('the last step waits with the reader', await until('document.querySelector(".panel-now strong")?.innerText === "Watch it get well"'));
     await shot('scene-steps');
-    await run('bench.nav.go({ sel: null }); [...bench.store.pods.values()].forEach((p) => bench.store.apply({ kind: "pod", type: "SET", object: { ...p, phase: "Running", ready: true, reason: "", node: "node-a", containers: [] } })); [...bench.store.nodes.values()].forEach((n) => bench.store.apply({ kind: "node", type: "SET", object: { ...n, ready: true, unschedulable: false, conditions: [] } }))');
+    await run('bench.nav.go({ sel: null }); ["service", "ingress"].forEach((kind) => [...bench.store[kind === "service" ? "services" : "ingresses"].keys()].forEach((id) => bench.store.apply({ kind, type: "DELETED", object: { id } }))); [...bench.store.pods.values()].forEach((p) => bench.store.apply({ kind: "pod", type: "SET", object: { ...p, phase: "Running", ready: true, reason: "", node: "node-a", containers: [] } })); [...bench.store.nodes.values()].forEach((n) => bench.store.apply({ kind: "node", type: "SET", object: { ...n, ready: true, unschedulable: false, conditions: [] } }))');
     check('when nothing is wrong the guide says it', await until(`${title} === "All is well" && !document.querySelector(".guide-go").checkVisibility()`));
     await shot('scene-well');
   },
@@ -132,7 +137,7 @@ const sections = {
     await live('n=300&light');
     check('no place has more than 4 boxes', await run('[...document.querySelectorAll(".overview-boxes")].every((b) => b.childElementCount <= 4)'));
     check('the rest is a link with its number', await run('(m => /^\\+\\d+$/.test(m.innerText) && m.hash.includes("v=pods") && m.hash.includes("q="))([...document.querySelectorAll(".overview-more")].find((m) => !m.hidden))'));
-    check('more than 8 rows: 6, and a button', await run('document.querySelectorAll(".overview-row").length') === 6 && await run('/^Show all \\d+$/.test(document.querySelector(".overview-all").innerText)'));
+    check('more than 8 rows: 6, and a button', await run('document.querySelectorAll(".overview-row").length') === 6 && await run('/^Show \\d+ more$/.test(document.querySelector(".overview-all").innerText)'));
     await run('document.querySelector(".overview-all").click()');
     check('the button shows all', await run('document.querySelectorAll(".overview-row").length > 8 && document.querySelector(".overview-all").innerText === "Show less"'));
     await shot('scene-300');
@@ -145,7 +150,11 @@ const sections = {
     await until('performance.now() > from + 6000');
     const calm = await run('moves.filter((m) => m.at >= from && m.at < from + 6000).length');
     check(`healthy boxes are alive but quiet: about one move in a second (${calm} in 6 s)`, calm >= 4 && calm <= 8);
-    check('not more than 2 animations run', await run('document.getAnimations().length') <= 2);
+    // A transition is no move: a box that fills up can still be on its way.
+    const animations = () => run('document.getAnimations().filter((a) => !(a instanceof CSSTransition)).length');
+    check('not more than 2 animations run', await animations() <= 2);
+    await run('for (const b of boxes().slice(0, 3)) b.firstElementChild.animate([{ opacity: 1 }, { opacity: .9 }], 5000); void 0');
+    check('and 3 moves would be seen', await animations() > 2);
   },
 
   async states({ run, check, open, until, live }) {
@@ -168,7 +177,7 @@ const sections = {
     check('partly: the nodes view tells it too', await until(`${text}.includes("You may not read nodes.")`));
     await live('n=18&q=nosuchpod');
     await until(`${text}.includes("Nothing matches 'nosuchpod'.")`);
-    await run('[...document.querySelectorAll("#view button")].find((b) => b.innerText === "Clear search").click()');
+    await run('[...document.querySelectorAll("#view button")].find((b) => b.innerText === "Clear search" && b.checkVisibility()).click()');
     check('clear search brings the pods back', await until('boxes().length > 5'));
   },
 
@@ -219,6 +228,7 @@ const sections = {
     check('nodes: the search finds the pod', (await run('[...document.querySelectorAll("#view .boxes-pod:not(.boxes-pale)")].map((b) => b.getAttribute("aria-label"))[0]'))?.startsWith('hungry'));
     await run('bench.nav.go({ view: "overview" }); bench.nav.go({ q: "hungry" })');
     check('overview: the search finds the pod', await until('document.querySelectorAll(".overview-row").length === 1 && document.querySelector(".overview-row").innerText.startsWith("hungry")'));
+    check('the search has its own line, and the title and the guide do not follow it', await run('document.querySelector(".overview-match").innerText.startsWith("1 pod matches \\"hungry\\"") && /^\\d+ things need help/.test(document.querySelector("h1").innerText) && /node-c/.test(document.querySelector(".guide h2").innerText)'));
   },
 
   async nodes({ run, check, live, until, shot }) {

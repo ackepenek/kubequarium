@@ -26,7 +26,7 @@ type apiContext struct {
 
 // GET /api/watch sends apiMessage as server-sent events.
 type apiMessage struct {
-	Kind   string `json:"kind"`             // namespace node workload service event pod, or cluster
+	Kind   string `json:"kind"`             // namespace node workload service ingress event pod usage, or cluster
 	Type   string `json:"type"`             // SET DELETED SYNCED OK ERROR
 	Object any    `json:"object,omitempty"` // SET, DELETED: one of the objects below. ERROR: apiError
 	Source string `json:"source,omitempty"` // only SYNCED, OK and ERROR of "workload": Deployment StatefulSet DaemonSet Job CronJob
@@ -53,17 +53,77 @@ type apiLogEnd struct {
 
 // POST /api/action takes apiAction and answers with apiResult or apiProblem.
 type apiAction struct {
-	Verb     string `json:"verb"` // scale restart delete
-	Kind     string `json:"kind"` // Deployment StatefulSet DaemonSet Pod
-	NS       string `json:"ns"`
+	Verb     string `json:"verb"` // scale restart delete rollback pause resume evict cordon uncordon
+	Kind     string `json:"kind"` // Deployment StatefulSet DaemonSet Pod Node
+	NS       string `json:"ns"`   // "" for a Node
 	Name     string `json:"name"`
 	Replicas *int32 `json:"replicas,omitempty"` // only scale, and needed there: 0 is a real value
-	UID      string `json:"uid,omitempty"`      // only delete, and needed there
+	UID      string `json:"uid,omitempty"`      // only delete, evict, cordon, uncordon and rollback, and needed there
+
+	Revision   int64 `json:"revision,omitempty"`   // only rollback, and needed there
+	Generation int64 `json:"generation,omitempty"` // the same: what the user saw
+}
+
+// GET /api/history answers with apiHistory or apiProblem (docs/design-rollout.md).
+type apiHistory struct {
+	UID        string        `json:"uid"` // of the workload, as generation
+	Generation int64         `json:"generation"`
+	More       bool          `json:"more"` // older ones are not in the list
+	Revisions  []apiRevision `json:"revisions"`
+}
+
+type apiRevision struct {
+	Revision int64       `json:"revision"`
+	Name     string      `json:"name"` // of the ReplicaSet or ControllerRevision
+	Hash     string      `json:"hash"` // as in the label of its pods
+	Created  *time.Time  `json:"created"`
+	Current  bool        `json:"current"`
+	Cause    string      `json:"cause"` // kubernetes.io/change-cause
+	Images   []string    `json:"images"`
+	Changes  []apiChange `json:"changes"` // since the revision before
+	Undo     []apiChange `json:"undo"`    // what a rollback to it would change now
+}
+
+// apiChange has names only. From and To are filled for image and resources, never for another one.
+type apiChange struct {
+	What      string `json:"what"` // image env command args resources ports probe volume label annotation restart container other
+	Op        string `json:"op"`   // added removed changed
+	Container string `json:"container"`
+	Name      string `json:"name"`
+	From      string `json:"from"`
+	To        string `json:"to"`
+}
+
+// GET /api/object answers with apiObject or apiProblem (docs/design-manage.md, 3).
+type apiObject struct {
+	YAML            string `json:"yaml"`
+	Hidden          int    `json:"hidden"` // how many values are "<hidden>" in it. Always 0 with values=1
+	ResourceVersion string `json:"resourceVersion"`
+}
+
+// GET /api/configmaps answers with apiConfigMaps or apiProblem.
+type apiConfigMaps struct {
+	Items []apiConfigMap `json:"items"`
+	More  bool           `json:"more"` // there are others that are not in the list
+}
+
+type apiConfigMap struct {
+	ID        string         `json:"id"` // NS/NAME
+	NS        string         `json:"ns"`
+	Name      string         `json:"name"`
+	Created   *time.Time     `json:"created"`
+	Immutable bool           `json:"immutable"`
+	Keys      []apiConfigKey `json:"keys"` // sorted by name
+}
+
+type apiConfigKey struct {
+	Name  string `json:"name"`
+	Bytes int    `json:"bytes"` // of the value
 }
 
 type apiResult struct {
 	OK         bool   `json:"ok"`
-	Generation *int64 `json:"generation"` // null for a deleted pod, or if it is not known
+	Generation *int64 `json:"generation"` // null for a pod, a node, or if it is not known
 }
 
 type apiProblem struct {
@@ -119,6 +179,9 @@ type apiContainer struct {
 	ExitCode       *int32     `json:"exitCode"` // only if it is terminated now
 	Restarts       int32      `json:"restarts"`
 	MemLimitMi     int64      `json:"memLimitMi"`
+	MemRequestMi   int64      `json:"memRequestMi"`
+	CPULimitM      int64      `json:"cpuLimitM"` // 1000 is one core
+	CPURequestM    int64      `json:"cpuRequestM"`
 	LastExitCode   *int32     `json:"lastExitCode"`
 	LastReason     string     `json:"lastReason"`
 	LastFinishedAt *time.Time `json:"lastFinishedAt"`
@@ -139,6 +202,7 @@ type apiWorkload struct {
 	Partition          int32             `json:"partition"`
 	Generation         int64             `json:"generation"`
 	ObservedGeneration int64             `json:"observedGeneration"`
+	UpdateHash         string            `json:"updateHash"` // of the new pods, "" if it is not known
 	Paused             bool              `json:"paused"`
 	Suspended          bool              `json:"suspended"`
 	Strategy           string            `json:"strategy"`
@@ -163,6 +227,8 @@ type apiService struct {
 	External  []string          `json:"external"`
 	Selector  map[string]string `json:"selector"`
 	Ports     []apiPort         `json:"ports"`
+
+	NotReadyToo bool `json:"notReadyToo"` // publishNotReadyAddresses: requests also go to pods that are not ready
 }
 
 type apiPort struct {
@@ -171,6 +237,32 @@ type apiPort struct {
 	Target   string `json:"target"` // a number or the name of a container port
 	NodePort int32  `json:"nodePort"`
 	Protocol string `json:"protocol"`
+}
+
+type apiIngress struct {
+	ID      string           `json:"id"` // NS/NAME
+	NS      string           `json:"ns"`
+	Name    string           `json:"name"`
+	Created *time.Time       `json:"created"`
+	Class   string           `json:"class"`
+	Address []string         `json:"address"` // IPs and host names
+	TLS     []apiIngressTLS  `json:"tls"`
+	Rules   []apiIngressRule `json:"rules"` // one for each path, the default backend last
+}
+
+// apiIngressTLS never names the Secret.
+type apiIngressTLS struct {
+	Hosts []string `json:"hosts"`
+}
+
+type apiIngressRule struct {
+	Host     string `json:"host"` // "" for all
+	Path     string `json:"path"`
+	PathType string `json:"pathType"`
+	Service  string `json:"service"`  // "" if resource is true
+	Port     string `json:"port"`     // the number or the name
+	Resource bool   `json:"resource"` // the backend is not a Service
+	Fallback bool   `json:"fallback"` // the default backend
 }
 
 type apiNode struct {
@@ -184,6 +276,18 @@ type apiNode struct {
 	MemoryMi      int64          `json:"memoryMi"`
 	MaxPods       int64          `json:"maxPods"`
 	Conditions    []apiCondition `json:"conditions"`
+}
+
+// apiUsage is what Metrics Server measured last. It always replaces the one before.
+type apiUsage struct {
+	Pods  map[string]map[string]apiUse `json:"pods"`  // NS/NAME of the pod -> name of the container
+	Nodes map[string]apiUse            `json:"nodes"` // empty if they may not be read
+	Error *apiError                    `json:"error"` // why there are no pods, also "missing": no Metrics Server. Or null
+}
+
+type apiUse struct {
+	CPUm  int64 `json:"cpuM"` // 1000 is one core
+	MemMi int64 `json:"memMi"`
 }
 
 type apiNamespace struct {

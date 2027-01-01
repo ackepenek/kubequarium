@@ -30,7 +30,16 @@
 .fig.mini .burst { stroke: var(--bad-t); stroke-width: 1.4; }
 .fig.mini .gh { stroke-width: 1.5; stroke-dasharray: 3 2; }
 .fig.mini.ghost .sg { stroke: var(--bad-t); }
-.fig .all, .fig .mv, .fig .ey, .fig .si, .wheel .turn { transform-box: view-box; }
+.fig .all, .fig .mv, .fig .ey, .fig .si, .fig .sw, .wheel .turn { transform-box: view-box; }
+
+/* MEMORY: the box fills up. Close to the limit it gets yellow and sweats. */
+.fig .lv { fill: var(--fig); opacity: .16; transform-box: fill-box; transform-origin: 50% 100%; transform: scaleY(var(--full, 0)); transition: transform .8s cubic-bezier(.2, .8, .2, 1); }
+.fig.quiet .lv { fill: var(--q-face); opacity: .22; }
+.fig .sw { display: none; fill: var(--accent); stroke: var(--surface); stroke-width: .8; }
+[data-near] .fig .lv { fill: var(--warn); opacity: 1; }
+[data-near] .fig.quiet .fc { fill: var(--fig); }
+[data-near] .fig.quiet .fc .ln { stroke: var(--fig); }
+[data-near] .fig .sw { display: block; }
 
 /* QUIET BOX: ready, finished and starting. Strong colours are only for problems. */
 .fig.quiet { --c: var(--q-fine); }

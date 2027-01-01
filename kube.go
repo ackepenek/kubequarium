@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -30,7 +31,7 @@ type kube struct {
 	files     []string            // the kubeconfig files, absolute
 	namespace string              // empty: all namespaces
 	writable  map[string]*url.URL // the contexts of -allow-write, with their server at the start
-	key       string              // a change needs it, see actions.go
+	key       string              // a change needs it, see actions.go, and the values of an object, see object.go
 }
 
 func newKube(file, namespace string, allowWrite []string) (*kube, error) {
@@ -56,6 +57,9 @@ func newKube(file, namespace string, allowWrite []string) (*kube, error) {
 		k.rules.Precedence = k.files
 	}
 
+	secret := make([]byte, 32)
+	rand.Read(secret)
+	k.key = hex.EncodeToString(secret)
 	if len(allowWrite) == 0 {
 		return k, nil
 	}
@@ -70,13 +74,15 @@ func newKube(file, namespace string, allowWrite []string) (*kube, error) {
 		}
 		k.writable[name] = base
 	}
-	secret := make([]byte, 32)
-	rand.Read(secret)
-	k.key = hex.EncodeToString(secret)
 	return k, nil
 }
 
-// contexts has names only. Addresses, users and tokens stay in this process.
+// hasKey is true for a tab that was opened with the address in the terminal.
+func (k *kube) hasKey(r *http.Request) bool {
+	return k.key != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get(keyHeader)), []byte(k.key)) == 1
+}
+
+// contexts has names only, without addresses, users and tokens. An error of a connection can still show an address.
 func (k *kube) contexts() ([]apiContext, error) {
 	list := []apiContext{}
 	config, err := k.rules.Load()
@@ -142,7 +148,7 @@ func (k *kube) open(context string, guard func(http.RoundTripper, *url.URL) http
 	}
 	rc.UserAgent = "kubequarium"
 	rc.Dial = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
-	rc.QPS, rc.Burst = 50, 100 // ten kinds start at the same time, and the default would slow them down
+	rc.QPS, rc.Burst = 50, 100 // eleven kinds start at the same time, and the default would slow them down
 	rc.Wrap(func(next http.RoundTripper) http.RoundTripper { return guard(next, base) })
 	return kubernetes.NewForConfig(rc)
 }
@@ -152,11 +158,18 @@ func (k *kube) open(context string, guard func(http.RoundTripper, *url.URL) http
 var allowed = regexp.MustCompile(strings.NewReplacer("NAME", `[a-z0-9][a-z0-9.-]*`, "NS/", `namespaces/[a-z0-9][a-z0-9-]*/`).Replace(
 	`^/(` +
 		`api/v1/(nodes|namespaces)` +
-		`|api/v1/(NS/)?(pods|events|services)` +
+		`|api/v1/nodes/NAME` +
+		`|api/v1/(NS/)?(pods|events|services|configmaps)` +
+		`|api/v1/NS/(services|configmaps)/NAME` +
 		`|api/v1/NS/pods/NAME(/log)?` +
 		`|apis/apps/v1/(NS/)?(deployments|statefulsets|daemonsets)` +
-		`|apis/apps/v1/NS/(deployments|statefulsets)/NAME` +
+		`|apis/apps/v1/NS/(deployments|statefulsets|daemonsets)/NAME` +
+		`|apis/apps/v1/NS/(replicasets|controllerrevisions)` +
 		`|apis/batch/v1/(NS/)?(jobs|cronjobs)` +
+		`|apis/batch/v1/NS/(jobs|cronjobs)/NAME` +
+		`|apis/networking\.k8s\.io/v1/(NS/)?ingresses` +
+		`|apis/networking\.k8s\.io/v1/NS/ingresses/NAME` +
+		`|apis/metrics\.k8s\.io/v1beta1/((NS/)?pods|nodes)` +
 		`)$`))
 
 // readOnly stops every other request before it leaves this computer.

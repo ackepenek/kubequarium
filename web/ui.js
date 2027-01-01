@@ -145,9 +145,16 @@ export function kubectl(action, context, info) {
   const command = {
     scale: `scale ${word(target)} --replicas=${Number(action.replicas)}`,
     restart: `rollout restart ${word(target)}`,
+    rollback: `rollout undo ${word(target)} --to-revision=${Number(action.revision)}`,
+    pause: `rollout pause ${word(target)}`,
+    resume: `rollout resume ${word(target)}`,
     delete: `delete pod ${word(action.name)}`,
+    cordon: `cordon ${word(action.name)}`,
+    uncordon: `uncordon ${word(action.name)}`,
+    // force: also pods that nobody makes again. localData: also pods whose data on the node is lost.
+    drain: `drain ${word(action.name)} --ignore-daemonsets${action.localData ? ' --delete-emptydir-data' : ''}${action.force ? ' --force' : ''}`,
   }[action.verb];
-  return `${start} --context ${quote(context)} -n ${word(action.ns)} ${command}`;
+  return `${start} --context ${quote(context)}${action.ns ? ` -n ${word(action.ns)}` : ''} ${command}`;
 }
 
 const systemDark = globalThis.matchMedia?.('(prefers-color-scheme: dark)');

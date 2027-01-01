@@ -2,13 +2,16 @@ package main
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -163,6 +166,7 @@ func containerStatus(p *corev1.Pod, name string) corev1.ContainerStatus {
 func toContainer(c corev1.Container, init bool, s corev1.ContainerStatus) apiContainer {
 	v := apiContainer{
 		Name: c.Name, Image: c.Image, Init: init, Ready: s.Ready, State: "waiting", Restarts: s.RestartCount, MemLimitMi: memLimit(c),
+		MemRequestMi: c.Resources.Requests.Memory().Value() / (1 << 20), CPULimitM: c.Resources.Limits.Cpu().MilliValue(), CPURequestM: c.Resources.Requests.Cpu().MilliValue(),
 	}
 	if c.RestartPolicy != nil {
 		v.RestartPolicy = string(*c.RestartPolicy)
@@ -208,17 +212,43 @@ func fromDeployment(d *appsv1.Deployment) apiWorkload {
 	w.Desired, w.Ready, w.Updated = number(d.Spec.Replicas, 1), d.Status.ReadyReplicas, d.Status.UpdatedReplicas
 	w.Available, w.Replicas = d.Status.AvailableReplicas, d.Status.Replicas
 	w.ObservedGeneration, w.Paused, w.Strategy = d.Status.ObservedGeneration, d.Spec.Paused, string(d.Spec.Strategy.Type)
+	w.UpdateHash = updateHash(d)
 	for _, c := range d.Status.Conditions {
 		w.Conditions = append(w.Conditions, toCondition(string(c.Type), string(c.Status), c.Reason, c.Message, c.LastTransitionTime))
 	}
 	return w
 }
 
+// These texts of Kubernetes are not a stable API. If they change, the hash is just not known.
+var newReplicaSet = regexp.MustCompile(`^(?:ReplicaSet|Created new replica set|Found new replica set) "([a-z0-9.-]+)-([a-z0-9]+)"`)
+
+// updateHash is the hash of the new pods. Only the condition Progressing names their ReplicaSet.
+func updateHash(d *appsv1.Deployment) string {
+	if d.Status.ObservedGeneration != d.Generation {
+		return ""
+	}
+	for _, c := range d.Status.Conditions {
+		if c.Type != appsv1.DeploymentProgressing {
+			continue
+		}
+		// After a rollback this can still be the text of the rollout before. That one was complete, this one is not.
+		// With no pods at all the numbers are equal too, for example in the middle of a Recreate.
+		if c.Reason == "NewReplicaSetAvailable" && (d.Status.UpdatedReplicas != d.Status.Replicas || d.Status.Replicas == 0) {
+			return ""
+		}
+		// Kubernetes can cut a long name before it adds the hash.
+		if m := newReplicaSet.FindStringSubmatch(c.Message); m != nil && strings.HasPrefix(d.Name, m[1]) {
+			return m[2]
+		}
+	}
+	return ""
+}
+
 func fromStatefulSet(s *appsv1.StatefulSet) apiWorkload {
 	w := newWorkload("StatefulSet", s.ObjectMeta, s.Spec.Selector, s.Spec.Template)
 	w.Desired, w.Ready, w.Updated = number(s.Spec.Replicas, 1), s.Status.ReadyReplicas, s.Status.UpdatedReplicas
 	w.Available, w.Replicas = s.Status.AvailableReplicas, s.Status.Replicas
-	w.ObservedGeneration, w.Strategy = s.Status.ObservedGeneration, string(s.Spec.UpdateStrategy.Type)
+	w.ObservedGeneration, w.Strategy, w.UpdateHash = s.Status.ObservedGeneration, string(s.Spec.UpdateStrategy.Type), s.Status.UpdateRevision
 	if rolling := s.Spec.UpdateStrategy.RollingUpdate; rolling != nil {
 		w.Partition = number(rolling.Partition, 0)
 	}
@@ -265,6 +295,7 @@ func toService(s *corev1.Service) apiService {
 	v := apiService{
 		ID: s.Namespace + "/" + s.Name, NS: s.Namespace, Name: s.Name, Created: moment(s.CreationTimestamp), Type: string(s.Spec.Type),
 		ClusterIP: s.Spec.ClusterIP, External: append([]string{}, s.Spec.ExternalIPs...), Selector: filled(s.Spec.Selector), Ports: []apiPort{},
+		NotReadyToo: s.Spec.PublishNotReadyAddresses,
 	}
 	for _, in := range s.Status.LoadBalancer.Ingress {
 		v.External = append(v.External, cmp.Or(in.IP, in.Hostname))
@@ -276,6 +307,60 @@ func toService(s *corev1.Service) apiService {
 		v.Ports = append(v.Ports, apiPort{Name: p.Name, Port: p.Port, Target: p.TargetPort.String(), NodePort: p.NodePort, Protocol: string(p.Protocol)})
 	}
 	return v
+}
+
+// toIngress leaves out the annotations and the names of the Secrets.
+func toIngress(i *networkingv1.Ingress) apiIngress {
+	v := apiIngress{
+		ID: i.Namespace + "/" + i.Name, NS: i.Namespace, Name: i.Name, Created: moment(i.CreationTimestamp),
+		Address: []string{}, TLS: []apiIngressTLS{}, Rules: []apiIngressRule{},
+	}
+	if i.Spec.IngressClassName != nil {
+		v.Class = *i.Spec.IngressClassName
+	}
+	for _, in := range i.Status.LoadBalancer.Ingress {
+		v.Address = append(v.Address, cmp.Or(in.IP, in.Hostname))
+	}
+	for _, t := range i.Spec.TLS {
+		v.TLS = append(v.TLS, apiIngressTLS{Hosts: append([]string{}, t.Hosts...)})
+	}
+	for _, rule := range i.Spec.Rules {
+		if rule.HTTP == nil { // everything for this host goes to the default backend
+			v.Rules = append(v.Rules, toFallback(rule.Host, i.Spec.DefaultBackend)...)
+			continue
+		}
+		for _, p := range rule.HTTP.Paths {
+			entry := toRule(rule.Host, p.Backend)
+			entry.Path = p.Path
+			if p.PathType != nil {
+				entry.PathType = string(*p.PathType)
+			}
+			v.Rules = append(v.Rules, entry)
+		}
+	}
+	v.Rules = append(v.Rules, toFallback("", i.Spec.DefaultBackend)...)
+	return v
+}
+
+// toFallback is empty if there is no default backend.
+func toFallback(host string, backend *networkingv1.IngressBackend) []apiIngressRule {
+	if backend == nil {
+		return nil
+	}
+	entry := toRule(host, *backend)
+	entry.Fallback = true
+	return []apiIngressRule{entry}
+}
+
+func toRule(host string, backend networkingv1.IngressBackend) apiIngressRule {
+	entry := apiIngressRule{Host: host, Resource: backend.Service == nil}
+	if s := backend.Service; s != nil {
+		entry.Service, entry.Port = s.Name, s.Port.Name
+		if s.Port.Number != 0 {
+			entry.Port = strconv.Itoa(int(s.Port.Number))
+		}
+	}
+	return entry
 }
 
 func toNode(n *corev1.Node) apiNode {

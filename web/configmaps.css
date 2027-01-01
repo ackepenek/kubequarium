@@ -1,0 +1,25 @@
+/* The view ConfigMaps and its panel. The table has the looks of lists.css. */
+.configmaps .lists-top { justify-content: space-between; }
+.configmaps .lists-keys { width: 84px; }
+.configmaps .lists-size { width: 96px; }
+.configmaps .lists-box .lists-ns { width: 180px; }
+.configmaps-read { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.panel-content > .configmaps-read { justify-content: space-between; }
+.configmaps-more { font-weight: 600; }
+.configmaps-word { display: none; }
+.configmaps-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 6px 0; }
+.configmaps-list li + li { border-top: 1px solid var(--line); }
+.configmaps-list code { min-width: 0; overflow-wrap: anywhere; }
+.configmaps-list span { flex: none; }
+
+@container lists (max-width: 620px) {
+  .configmaps .lists-box .lists-ns, .configmaps .lists-size { display: none; }
+  .configmaps:not([data-ns]) .lists-prefix { display: inline; }
+}
+@media (max-width: 799px) {
+  .configmaps .lists-box tbody tr { grid-template-columns: 0 minmax(0, 1fr) auto 44px; padding-left: 4px; }
+  .configmaps:not([data-ns]) .lists-box .lists-prefix { display: none; }
+  .configmaps .lists-box tbody td.lists-keys { display: block; grid-area: more; color: var(--muted); text-align: left; }
+  .configmaps-word { display: inline; }
+  .menu-rest { display: none; } /* "Config" in the row at the bottom */
+}
