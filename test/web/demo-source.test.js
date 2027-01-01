@@ -13,7 +13,7 @@ function open() {
   const timers = new Map();
   const later = (fn, ms) => { timers.set(++serial, { fn, at: time + ms }); return serial; };
   const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const objects = { namespace: new Map(), node: new Map(), service: new Map(), event: new Map(), workload: new Map(), pod: new Map(), usage: new Map() };
+  const objects = { namespace: new Map(), node: new Map(), service: new Map(), ingress: new Map(), event: new Map(), workload: new Map(), pod: new Map(), usage: new Map() };
   const messages = [];
   const source = createDemoSource({ later, random, now: () => time });
   const stop = source.subscribe((message) => {
@@ -51,7 +51,7 @@ test('the demo starts with every pod state', async () => {
   assert.deepEqual(Object.keys(STATES).filter((state) => !demo.states().includes(state)), []);
   assert.deepEqual(demo.messages[0], { kind: 'link', type: 'UP' });
   const synced = demo.messages.filter((m) => m.type === 'SYNCED').map((m) => m.source || m.kind);
-  assert.deepEqual(synced.sort(), ['CronJob', 'DaemonSet', 'Deployment', 'Job', 'StatefulSet', 'event', 'namespace', 'node', 'pod', 'service']);
+  assert.deepEqual(synced.sort(), ['CronJob', 'DaemonSet', 'Deployment', 'Job', 'StatefulSet', 'event', 'ingress', 'namespace', 'node', 'pod', 'service']);
 });
 
 test('every object has the fields of the contract', async () => {
@@ -338,4 +338,34 @@ test('the new pods of a demo rollout are never mixed up with the old ones', asyn
     }
     assert.ok(seen > 5, `${kind}: ${seen}`);
   }
+});
+
+test('a node can be closed and opened, and its pods move to other nodes', async () => {
+  const { objects, act, run } = open();
+  await run(1);
+  const node = objects.node.get('node-a'), on = () => [...objects.pod.values()].filter((pod) => pod.node === 'node-a');
+  assert.equal((await act({ verb: 'cordon', kind: 'Node', ns: '', name: 'node-a', uid: 'other' })).code, 'conflict');
+  assert.equal(node.unschedulable, false);
+  assert.equal((await act({ verb: 'cordon', kind: 'Node', ns: '', name: 'node-a', uid: 'demo-node-a' })).ok, true);
+  await run(3);
+  assert.equal(objects.node.get('node-a').unschedulable, true);
+  const pod = on().find(({ ownerKind }) => ownerKind === 'Deployment');
+  assert.equal((await act({ verb: 'evict', kind: 'Pod', ns: pod.ns, name: pod.name, uid: pod.uid })).ok, true);
+  await run(60);
+  assert.ok(!objects.pod.has(pod.id));
+  assert.ok(!on().some(({ created }) => Date.parse(created) > Date.parse(pod.created) && Date.parse(created) > Date.parse('2026-01-01T00:00:05Z')), 'no new pod comes to a closed node');
+  await act({ verb: 'uncordon', kind: 'Node', ns: '', name: 'node-a', uid: 'demo-node-a' });
+  await run(3);
+  assert.equal(objects.node.get('node-a').unschedulable, false);
+});
+
+test('one budget says no for some time, and then yes', async () => {
+  const { objects, act, run } = open();
+  await run(1);
+  const db = [...objects.pod.values()].find(({ ns, owner }) => ns === 'shop' && owner === 'db'), evict = { verb: 'evict', kind: 'Pod', ns: db.ns, name: db.name, uid: db.uid };
+  const first = await act(evict);
+  assert.equal(first.code, 'budget');
+  assert.ok(first.message);
+  await run(20);
+  assert.equal((await act(evict)).ok, true);
 });

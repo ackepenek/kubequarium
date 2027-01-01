@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { makeWorkload } from '../../web/fixtures.js';
-import { changeText, createReader, noChangesText, problemText, shownOf, whyNoWayBack } from '../../web/history.js';
+import { makeContainer, makePod, makeWorkload } from '../../web/fixtures.js';
+import { changeText, createReader, noChangesText, problemText, shortImage, shownOf, wayBack, whyNoWayBack } from '../../web/history.js';
 import { actionsOf } from '../../web/panel-views.js';
 import { kubectl } from '../../web/ui.js';
 
@@ -62,6 +62,34 @@ test('why nobody can go back', () => {
   assert.match(whyNoWayBack(web({ generation: 5 }), history, here), /changed/);
   assert.match(whyNoWayBack(web(), history, { gone: false, old: true }), /old data/);
   assert.match(whyNoWayBack(web(), history, { gone: true, old: false }), /gone/);
+});
+
+test('the way back of a broken version: the newest older one that is different, and never for another version', () => {
+  const bad = 'registry.example/web:nope', labels = { 'pod-template-hash': 'c' };
+  const pod = (changes = {}) => makePod('shop', 'web-c-1', { ownerKind: 'Deployment', owner: 'web', labels, containers: [makeContainer({ image: bad, ready: false, state: 'waiting', reason: 'ImagePullBackOff' })], ...changes });
+  const to = (image) => ({ what: 'image', op: 'changed', container: 'app', name: '', from: bad, to: image }), restart = { what: 'restart', op: 'removed', container: '', name: '', from: '', to: '' };
+  const env = { what: 'env', op: 'removed', container: 'app', name: 'COLOR', from: '', to: '' };
+  const revisions = [
+    { revision: 9, hash: 'c', current: true, images: [bad], undo: [] }, { revision: 8, hash: 'r', images: [bad], undo: [restart] }, { revision: 7, hash: 'e', images: [bad], undo: [env] },
+    { revision: 5, hash: 'b', images: ['registry.example/web:1'], undo: [to('registry.example/web:1'), env] }, { revision: 2, hash: 'a', images: ['registry.example/web:0'], undo: [to('registry.example/web:0')] },
+  ];
+  const known = (changes = {}) => () => ({ history: { uid: 'u1', generation: 4, revisions }, error: null, loading: false, ...changes });
+  const image = wayBack(pod(), 'image', web(), known());
+  assert.equal(image.button, 'Go back to revision 5 (web:1)', 'an older one with the same bad image does not help');
+  assert.deepEqual(image.action, { verb: 'rollback', kind: 'Deployment', ns: 'shop', name: 'web', revision: 5, uid: 'u1', generation: 4, undo: revisions[3].undo });
+  assert.equal(wayBack(pod(), 'config', web(), known()).action.revision, 7, 'only a restart is no difference');
+  assert.match(wayBack(pod(), 'config', web(), known()).differs, /Variable COLOR of app: removed/);
+  assert.equal(wayBack(pod({ labels: { 'pod-template-hash': 'old' } }), 'image', web(), known()), null, 'after a rollback the old pod is still there');
+  assert.equal(wayBack(pod(), 'image', web(), known({ history: { uid: 'u1', generation: 4, revisions: revisions.slice(0, 1) } })), null);
+
+  const never = () => assert.fail('it is not read');
+  assert.equal(wayBack(pod(), 'notready', web(), never), null);
+  assert.equal(wayBack(pod(), 'crash', makeWorkload('Job', 'shop', 'x'), never), null);
+  assert.equal(wayBack(pod(), 'crash', null, never), null);
+  assert.match(wayBack(pod(), 'crash', web({ paused: true }), never).why, /paused. Resume it/);
+  assert.deepEqual(wayBack(pod(), 'image', web(), known({ history: null, loading: true })), { reading: true });
+  assert.match(wayBack(pod(), 'image', web(), known({ history: null, error: { code: 'forbidden' } })).why, /may not read the history/);
+  assert.equal(shortImage(`a.b/c/web@sha256:${'0123456789abcdef'.repeat(4)}`), 'web@0123456789ab');
 });
 
 // A source that answers when the test says so, and a clock that the test turns.

@@ -1,5 +1,6 @@
 // A pretend cluster for tests and for bench.html. It has every pod state and every kind,
 // and it answers actions like a real cluster: late, and with a code when the object is called "fail-CODE".
+import { ingressObject, nodeObject, podObject, pretendAnswer, pretendConfigMaps, serviceObject, workloadObject } from './pretend-objects.js';
 
 const DAY = 86400;
 export const USAGE_MS = 5000; // the real one comes every 15 s
@@ -27,8 +28,14 @@ export const makeWorkload = (kind, ns, name, changes = {}) => ({
 });
 
 export const makeService = (ns, name, changes = {}) => ({
-  id: `${ns}/${name}`, ns, name, created: null, type: 'ClusterIP', clusterIP: '10.96.0.20', external: [], selector: { app: name },
+  id: `${ns}/${name}`, ns, name, created: null, type: 'ClusterIP', clusterIP: '10.96.0.20', external: [], selector: { app: name }, notReadyToo: false,
   ports: [{ name: 'http', port: 80, target: 'http', nodePort: 0, protocol: 'TCP' }], ...changes,
+});
+
+// rules: [[host, path, service, port]]
+export const makeIngress = (ns, name, rules, changes = {}) => ({
+  id: `${ns}/${name}`, ns, name, created: null, class: 'nginx', address: ['203.0.113.10'], tls: [],
+  rules: rules.map(([host, path, service, port = 'http']) => ({ host, path, pathType: 'Prefix', service, port, resource: false, fallback: false })), ...changes,
 });
 
 export const makeNode = (name, changes = {}) => ({
@@ -234,7 +241,7 @@ const WORKLOAD_KINDS = ['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJo
 
 // state: live loading empty namespace partly stale noanswer down login. n=0 with "loading" is the time before the first data.
 export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '', name = 'fixture', writable = true, later = setTimeout, now = Date.now } = {}) {
-  const pods = new Map(), workloads = new Map(), services = new Map(), nodes = new Map(), events = new Map();
+  const pods = new Map(), workloads = new Map(), services = new Map(), ingresses = new Map(), nodes = new Map(), events = new Map();
   const revisions = new Map(); // workload id -> its revisions
   const madeFrom = new Map(); // pod id -> revision
   const listeners = new Set(), timers = new Set();
@@ -329,6 +336,13 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
         makeService('shop', 'mail', { type: 'ExternalName', clusterIP: '', external: ['mail.example.com'], selector: {}, ports: [] }),
         makeService('trouble', 'dizzy'),
       ]) services.set(service.id, { ...service, created: ago(3 * DAY) });
+      for (const ingress of [ // a good way with TLS, two paths, and each break
+        makeIngress('shop', 'web', [['shop.example', '/', 'web']], { tls: [{ hosts: ['shop.example'] }] }),
+        makeIngress('shop', 'tools', [['tools.example', '/', 'web', '9090'], ['tools.example', '/db', 'db']]),
+        makeIngress('shop', 'old', [['old.example', '/', 'payments']]),
+        makeIngress('shop', 'nobody-home', [['', '/', 'nobody']]),
+        makeIngress('trouble', 'dizzy', [['dizzy.example', '/', 'dizzy'], ['dizzy.example', '/old', 'dizzy', '8080']]),
+      ]) ingresses.set(ingress.id, { ...ingress, created: ago(3 * DAY) });
     }
     const add = (event) => events.set(event.id, event);
     for (const pod of pods.values()) {
@@ -364,6 +378,7 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
     }
     all('node', [...nodes.values()], partly && FORBIDDEN('nodes'));
     all('service', [...services.values()].filter(mine), partly && FORBIDDEN('services'));
+    all('ingress', [...ingresses.values()].filter(mine), partly && FORBIDDEN('ingresses'));
     all('event', [...events.values()].filter(mine));
     for (const source of WORKLOAD_KINDS) {
       if (partly && source === 'StatefulSet') { send('workload', 'ERROR', { source, object: FORBIDDEN('statefulsets') }); continue; }
@@ -432,6 +447,13 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
     const message = `Fixture answer for "${action.name}".`;
     if (code) return { ok: false, code, message };
     if (!writable) return { ok: false, code: 'readonly', message };
+    if (action.kind === 'Node') {
+      const node = nodes.get(action.name), unschedulable = action.verb === 'cordon';
+      if (!node) return { ok: false, code: 'gone', message };
+      if (action.uid !== `fixture-${node.name}`) return { ok: false, code: 'conflict', message };
+      wait(300, () => { const next = { ...node, unschedulable }; nodes.set(node.id, next); emit({ kind: 'node', type: 'SET', object: next }); });
+      return { ok: true, generation: null };
+    }
     if (action.kind === 'Pod') {
       const pod = pods.get(`${action.ns}/${action.name}`);
       if (!pod) return { ok: false, code: 'gone', message };
@@ -450,6 +472,24 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
     const paused = action.verb === 'pause';
     return workload.paused === paused ? { ok: true, generation: workload.generation } : applyLater(workload, { paused });
   }
+
+  const config = pretendConfigMaps(ago(3 * DAY), [
+    ['shop', 'zz-big', { 'big.txt': Array.from({ length: 20_000 }, (_, i) => `line ${i + 1} <b>not bold</b>`).join('\n') }], ['shop', 'zz-long-line', { 'one.txt': 'x'.repeat(300_000) }],
+  ]);
+  const READ = {
+    Pod: (id) => { const pod = pods.get(id); return pod && podObject(pod, pod.ownerKind === 'StatefulSet'); },
+    Node: (id, node) => nodes.has(node) && nodeObject(nodes.get(node), `fixture-${node}`),
+    Service: (id) => services.has(id) && serviceObject(services.get(id)),
+    Ingress: (id) => ingresses.has(id) && ingressObject(ingresses.get(id)),
+    ConfigMap: (id) => config.find(...id.split('/')),
+  };
+  function object({ kind, ns, name: object }, values) {
+    const code = object.match(/^fail-(.+)/)?.[1] || (state === 'partly' && 'forbidden'), workload = workloads.get(`${kind}/${ns}/${object}`);
+    if (code) return { ok: false, code, message: `Fixture answer for "${object}".` };
+    const found = READ[kind] ? READ[kind](`${ns}/${object}`, object) : workload && workloadObject(workload);
+    return found ? { ok: true, object: pretendAnswer(found, values) } : { ok: false, code: 'gone', message: `"${object}" not found` };
+  }
+  const configMaps = ({ ns = '' } = {}) => (state === 'partly' ? { ok: false, code: 'forbidden', message: 'configmaps is forbidden' } : { ok: true, list: { ...config.list(ns), more: !ns } });
 
   function history({ kind, ns, name: object }) {
     const code = object.match(/^fail-(.+)/)?.[1] || (state === 'partly' && 'forbidden'), id = `${kind}/${ns}/${object}`;
@@ -512,6 +552,8 @@ export function createFixtureSource(count = 18, { state = 'live', ns: onlyNs = '
     logs,
     act: (action) => new Promise((resolve) => { wait(400, () => resolve(act(action))); }),
     history: (workload) => new Promise((resolve) => { wait(400, () => resolve(history(workload))); }),
+    object: (target, values = false) => new Promise((resolve) => { wait(200, () => resolve(object(target, values))); }),
+    configMaps: (query) => new Promise((resolve) => { wait(200, () => resolve(configMaps(query))); }),
     change: (change) => CHANGES[change](),
     tools: [['Add a pod', 'add'], ['Remove a pod', 'remove'], ['Crash a pod', 'crash'], ['Make web ready', 'ready'], ['Change 100 pods', 'many']]
       .map(([label, change]) => ({ label, run: CHANGES[change] })),

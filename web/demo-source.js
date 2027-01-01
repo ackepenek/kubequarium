@@ -1,8 +1,9 @@
 // A pretend cluster that heals itself like a real one: it makes missing pods again, replaces them step by step
 // after a new version, and stops there if the new ones do not work. Same API as live-source.js.
 import {
-  createRevisions, hashLabels, makeContainer, makeNode, makePod, makeService, makeTemplate, makeUsage, makeWorkload, refusal, updateHashOf, USAGE_MS,
+  createRevisions, hashLabels, makeContainer, makeIngress, makeNode, makePod, makeService, makeTemplate, makeUsage, makeWorkload, refusal, updateHashOf, USAGE_MS,
 } from './fixtures.js';
+import { ingressObject, nodeObject, podObject, pretendAnswer, pretendConfigMaps, serviceObject, workloadObject } from './pretend-objects.js';
 
 const HOUR = 3600, DAY = 24 * HOUR;
 const CONTROLLED = ['Deployment', 'StatefulSet', 'DaemonSet'];
@@ -26,6 +27,32 @@ const START = [
   ['lab', 'Deployment', 'giant', ['noroom'], 'noroom'],
   ['lab', 'Deployment', 'quitter', ['quits'], 'quits'],
   ['kube-system', 'Deployment', 'coredns', ['ready', 'ready']],
+];
+
+// A drain meets this disruption budget: for a time it lets no pod of db go. Then somebody allows one at a time.
+const BUDGET = { workload: 'StatefulSet/shop/db', strictMs: 12_000, strict: 3, needs: 2 };
+const LOCAL_DATA = ['cart', 'search']; // their pods have a volume of the kind emptyDir
+
+// For the map: good ways, and each break once. mail has no selector, and db has no ingress.
+const WEB = makeService('shop', 'web', { type: 'LoadBalancer', external: ['203.0.113.7'] });
+const SERVICES = [
+  WEB, makeService('shop', 'db', { clusterIP: 'None' }), makeService('shop', 'nobody', { selector: { app: 'card' } }), makeService('shop', 'cart'), makeService('shop', 'search'),
+  makeService('shop', 'mail', { type: 'ExternalName', clusterIP: '', external: ['mail.example.com'], selector: {}, ports: [] }),
+  makeService('bank', 'checkout'), makeService('bank', 'mailer'), makeService('bank', 'invoices'),
+];
+const INGRESSES = [
+  makeIngress('shop', 'web', [['shop.example', '/', 'web']], { tls: [{ hosts: ['shop.example'] }] }),
+  makeIngress('shop', 'tools', [['tools.shop.example', '/cart', 'cart'], ['tools.shop.example', '/search', 'search']]),
+  makeIngress('shop', 'old-checkout', [['old.shop.example', '/pay', 'payments']]), // no such service
+  makeIngress('shop', 'gift-cards', [['gifts.shop.example', '/', 'nobody']]), // no pod matches
+  makeIngress('bank', 'checkout', [['pay.bank.example', '/', 'checkout']], { tls: [{ hosts: ['*.bank.example'] }] }),
+  makeIngress('bank', 'mail', [['mail.bank.example', '/', 'mailer']]), // no pod is ready
+  makeIngress('bank', 'invoices', [['bank.example', '/invoices', 'invoices', '8080']]), // no such port
+];
+// What "Fix everything" does with them.
+const REPAIRED = [
+  WEB, makeService('shop', 'nobody', { selector: { app: 'cart' } }), makeService('shop', 'payments', { selector: { app: 'cart' } }),
+  makeService('bank', 'invoices', { ports: [{ name: 'http', port: 8080, target: 'http', nodePort: 0, protocol: 'TCP' }] }),
 ];
 
 const NO_ROOM_MI = 512 * 1024; // no node has this much memory
@@ -79,6 +106,7 @@ const LOOKS = {
   warming: (ago) => unhealthy(0, ago),
   notready: (ago) => unhealthy(600, ago),
   noroom: () => ({ ...waiting(''), node: '', reason: 'Unschedulable', message: '0/4 nodes are available: 4 Insufficient memory.' }),
+  nonode: () => ({ ...waiting(''), node: '', reason: 'Unschedulable', message: '0/4 nodes are available: they are closed for new pods, or do not answer.' }),
   image: () => waiting('ImagePullBackOff', 'Back-off pulling image: not found'),
   config: () => waiting('CreateContainerConfigError', 'configmap "app-config" not found'),
   oom: (ago) => looping(137, 'OOMKilled', ago),
@@ -89,6 +117,7 @@ const LOOKS = {
 };
 const EVENTS = { // reason, message
   noroom: ['FailedScheduling', '0/4 nodes are available: 4 Insufficient memory.'],
+  nonode: ['FailedScheduling', '0/4 nodes are available: they are closed for new pods, or do not answer.'],
   image: ['Failed', 'Failed to pull image: not found'],
   config: ['Failed', 'Error: configmap "app-config" not found'],
   oom: ['BackOff', 'Back-off restarting failed container app'],
@@ -101,12 +130,12 @@ const BAD_START = ['noroom', 'image', 'config', 'oom', 'crash', 'quits']; // a p
 const TROUBLE = ['crash', 'oom', 'notready', 'image', 'config', 'noroom'];
 
 export function createDemoSource({ later = setTimeout, random = Math.random, now = Date.now } = {}) {
-  const maps = { namespace: new Map(), node: new Map(), service: new Map(), event: new Map(), workload: new Map(), pod: new Map() };
+  const maps = { namespace: new Map(), node: new Map(), service: new Map(), ingress: new Map(), event: new Map(), workload: new Map(), pod: new Map() };
   const { node: nodes, workload: workloads, pod: pods, event: events } = maps;
   const hidden = new Map(); // workload id -> { revisions, waiting: accepted changes that are not visible yet, held: while it is paused, how many pods of each revision }
   const about = new Map(); // pod id -> { look, made: its revision, workload: id or '', place }
   const listeners = new Set(), timers = new Set();
-  let serial = 0, closed = false;
+  let serial = 0, closed = false, budgetAsked = null; // budgetAsked: when somebody first wanted to evict a pod with the budget
 
   const ago = (seconds) => new Date(now() - seconds * 1000).toISOString();
   const pick = (list) => list[Math.floor(random() * list.length)];
@@ -149,11 +178,11 @@ export function createDemoSource({ later = setTimeout, random = Math.random, now
   }
 
   // place is the number of a StatefulSet pod or the node of a DaemonSet pod.
-  function addPod({ id: workload, kind, ns, name: owner }, look, place, made = hidden.get(workload)?.revisions.now || { template: makeTemplate(owner), fault: null }) {
+  function addPod({ id: workload, kind, ns, name: owner }, look, place, made = hidden.get(workload)?.revisions.now || { template: makeTemplate(owner), fault: null }, on = '') {
     const code = (++serial * 7919 + 46656).toString(36).slice(-5);
     const name = { StatefulSet: `${owner}-${place}`, Deployment: `${owner}-${made.hash}-${code}`, Pod: owner, Node: `${owner}-${place}` }[kind] || `${owner}-${code}`;
     const id = `${ns}/${name}`;
-    const node = nodes.has(place) ? place : pick(usableNodes()).name;
+    const node = nodes.has(place) ? place : on || pick(usableNodes())?.name || '';
     about.set(id, { look, made, workload: workloads.has(workload) ? workload : '', place });
     show({
       id, uid: `demo-${serial}`, ns, name, owner, ownerKind: kind, node, labels: { app: owner, ...(CONTROLLED.includes(kind) && hashLabels(kind, owner, made)) }, created: ago(0), ip: '',
@@ -179,9 +208,18 @@ export function createDemoSource({ later = setTimeout, random = Math.random, now
   }
 
   function grow(workload, place, made = hidden.get(workload.id).revisions.now) {
-    const noRoom = made.fault === 'noroom';
-    const id = addPod(workload, noRoom ? 'noroom' : 'starting', place, made);
-    if (!noRoom) wakeUp(id);
+    const look = made.fault === 'noroom' ? 'noroom' : nodes.has(place) || usableNodes().length ? 'starting' : 'nonode';
+    const id = addPod(workload, look, place, made);
+    if (look === 'starting') wakeUp(id);
+  }
+
+  // Pods that waited for a node get one.
+  function placeWaiting() {
+    if (!usableNodes().length) return;
+    for (const pod of [...pods.values()].filter((p) => about.get(p.id).look === 'nonode' && !leaving(p))) {
+      show({ ...pod, node: pick(usableNodes()).name }, 'starting');
+      wakeUp(pod.id);
+    }
   }
 
   function shrink(pod) {
@@ -329,7 +367,8 @@ export function createDemoSource({ later = setTimeout, random = Math.random, now
       });
       hidden.get(workload.id).revisions.now.fault = fault;
       looks.forEach((look, i) => {
-        const id = addPod(workload, look === 'leaving' ? 'ready' : look, { StatefulSet: i, DaemonSet: [...nodes.keys()][i] }[kind]);
+        // The pods of db are on both usable nodes, so the drain of each one meets the budget.
+        const id = addPod(workload, look === 'leaving' ? 'ready' : look, { StatefulSet: i, DaemonSet: [...nodes.keys()][i] }[kind], undefined, kind === 'StatefulSet' ? ['node-a', 'node-b'][i % 2] : '');
         if (look === 'leaving') set('pod', { ...pods.get(id), phase: 'Terminating', ready: false }); // it hangs until "Fix everything"
         if (look === 'starting') wakeUp(id, 20_000);
         if (look === 'warming') wakeUp(id);
@@ -341,10 +380,8 @@ export function createDemoSource({ later = setTimeout, random = Math.random, now
     addPod(broken, 'failed');
     addWorkload('CronJob', 'shop', 'report', { schedule: '* * * * *', selector: {}, lastRun: ago(HOUR) });
     addPod(addWorkload('Job', 'shop', 'report-29381700', { created: ago(HOUR), desired: 1, succeeded: 1, owner: 'report' }), 'done');
-    for (const service of [
-      makeService('shop', 'web', { type: 'LoadBalancer', external: ['203.0.113.7'] }), makeService('shop', 'db', { clusterIP: 'None' }),
-      makeService('shop', 'nobody'), makeService('bank', 'checkout'), makeService('bank', 'mailer'),
-    ]) set('service', { ...service, created: ago(3 * DAY) });
+    for (const service of SERVICES) set('service', { ...service, created: ago(3 * DAY) });
+    for (const ingress of INGRESSES) set('ingress', { ...ingress, created: ago(3 * DAY) });
     for (const pod of pods.values()) pods.set(pod.id, { ...pod, created: ago(2 * HOUR) });
     [...workloads.keys()].forEach(settle);
     wait(15_000, runReport);
@@ -360,6 +397,7 @@ export function createDemoSource({ later = setTimeout, random = Math.random, now
       else if (ready && ['starting', 'warming'].includes(look)) wakeUp(pod.id);
       settle(workload);
     }
+    if (ready) placeWaiting();
   }
 
   // The buttons
@@ -386,11 +424,16 @@ export function createDemoSource({ later = setTimeout, random = Math.random, now
     if (usable.length > 1) setNode(pick(usable).name, false); // new pods need one
   }
 
+  // The service of the shop looks for other pods, as after a typing mistake in its selector.
+  const cutRope = () => set('service', { ...maps.service.get('shop/web'), selector: { app: 'wep' } });
+
   function fixEverything() {
+    for (const service of REPAIRED) set('service', { ...service, created: maps.service.get(service.id)?.created || ago(0) });
     for (const node of [...nodes.values()]) {
       if (node.unschedulable) set('node', { ...node, unschedulable: false });
       if (!node.ready) setNode(node.name, true);
     }
+    placeWaiting();
     podsFor('Deployment/bank/invoices').filter(leaving).forEach(forget);
     for (const [id, { revisions }] of hidden) {
       const { paused } = workloads.get(id);
@@ -404,13 +447,38 @@ export function createDemoSource({ later = setTimeout, random = Math.random, now
 
   // Actions and logs
 
+  const nodeUid = ({ name }) => `demo-${name}`;
+  function closeNode({ verb, name, uid }, no) {
+    const node = nodes.get(name), unschedulable = verb === 'cordon';
+    if (!node) return no('gone', `nodes "${name}" not found`);
+    if (nodeUid(node) !== uid) return no('conflict', 'the uid is another one');
+    if (node.unschedulable !== unschedulable) {
+      set('node', { ...node, unschedulable });
+      tell('Node', node, unschedulable ? 'NodeNotSchedulable' : 'NodeSchedulable', `Node ${name} status is now: ${unschedulable ? 'NodeNotSchedulable' : 'NodeSchedulable'}`);
+      placeWaiting();
+    }
+    return { ok: true, generation: null };
+  }
+
+  // The words of Kubernetes when a disruption budget says no, or ''.
+  function budgetSaysNo(pod) {
+    const { workload } = about.get(pod.id);
+    if (workload !== BUDGET.workload || !pod.ready) return '';
+    budgetAsked ??= now();
+    const needs = now() - budgetAsked < BUDGET.strictMs ? BUDGET.strict : BUDGET.needs, healthy = livePods(workload).filter((p) => p.ready).length;
+    return healthy > needs ? '' : `Cannot evict pod as it would violate the pod's disruption budget. The disruption budget db needs ${needs} healthy pods and has ${healthy} currently`;
+  }
+
   function act(action) {
     const { verb, kind, ns, name, replicas, uid } = action;
     const no = (code, message) => ({ ok: false, code, message });
-    if (verb === 'delete' && kind === 'Pod') {
+    if (['cordon', 'uncordon'].includes(verb) && kind === 'Node') return closeNode(action, no);
+    if (['delete', 'evict'].includes(verb) && kind === 'Pod') {
       const pod = pods.get(`${ns}/${name}`);
       if (!pod) return no('gone', `pods "${name}" not found`);
       if (pod.uid !== uid) return no('conflict', 'the uid is another one');
+      const why = verb === 'evict' && !leaving(pod) && budgetSaysNo(pod);
+      if (why) return no('budget', why);
       if (!leaving(pod)) { shrink(pod); settle(about.get(pod.id).workload); }
       return { ok: true, generation: null };
     }
@@ -439,6 +507,19 @@ export function createDemoSource({ later = setTimeout, random = Math.random, now
     const id = `${kind}/${ns}/${name}`, workload = workloads.get(id);
     if (!CONTROLLED.includes(kind)) return { ok: false, code: 'invalid', message: 'this kind has no history' };
     return workload ? { ok: true, history: hidden.get(id).revisions.history(workload) } : { ok: false, code: 'gone', message: `"${name}" not found` };
+  }
+
+  const config = pretendConfigMaps(ago(3 * DAY));
+  const OBJECTS = {
+    Pod: ({ ns, name }) => { const pod = pods.get(`${ns}/${name}`); return pod && podObject(pod, LOCAL_DATA.includes(pod.owner)); },
+    Node: ({ name }) => { const node = nodes.get(name); return node && nodeObject(node, nodeUid(node)); },
+    Service: ({ ns, name }) => { const service = maps.service.get(`${ns}/${name}`); return service && serviceObject(service); },
+    Ingress: ({ ns, name }) => { const ingress = maps.ingress?.get(`${ns}/${name}`); return ingress && ingressObject(ingress); },
+    ConfigMap: ({ ns, name }) => config.find(ns, name),
+  };
+  function object(target, values) {
+    const { kind, ns, name } = target, workload = workloads.get(`${kind}/${ns}/${name}`), found = OBJECTS[kind] ? OBJECTS[kind](target) : workload && workloadObject(workload);
+    return found ? { ok: true, object: pretendAnswer(found, values) } : { ok: false, code: 'gone', message: `"${name}" not found` };
   }
 
   function logs({ ns, pod: name, previous }, fn) {
@@ -506,7 +587,9 @@ export function createDemoSource({ later = setTimeout, random = Math.random, now
     logs,
     act: (action) => new Promise((resolve) => { wait(300, () => resolve(act(action))); }),
     history: (workload) => new Promise((resolve) => { wait(300, () => resolve(history(workload))); }),
-    tools: [{ label: 'Cause trouble', run: causeTrouble }, { label: 'Stop a node', run: stopNode }, { label: 'Fix everything', run: fixEverything }],
+    object: (target, values = false) => new Promise((resolve) => { wait(200, () => resolve(object(target, values))); }),
+    configMaps: ({ ns = '' } = {}) => new Promise((resolve) => { wait(300, () => resolve({ ok: true, list: config.list(ns) })); }),
+    tools: [{ label: 'Cause trouble', run: causeTrouble }, { label: 'Stop a node', run: stopNode }, { label: 'Cut a rope', run: cutRope }, { label: 'Fix everything', run: fixEverything }],
     close() {
       closed = true;
       listeners.clear();

@@ -7,7 +7,7 @@ import { announce, draw, el } from './ui.js';
 // Which data a view needs. The names are the words of the bar.
 const WORKLOADS = { 'workload/Deployment': 'Deployments', 'workload/StatefulSet': 'StatefulSets', 'workload/DaemonSet': 'DaemonSets', 'workload/Job': 'Jobs', 'workload/CronJob': 'CronJobs' };
 const NEEDS = {
-  overview: { ...WORKLOADS, node: 'nodes' }, workloads: WORKLOADS, pods: {}, services: { service: 'services' }, nodes: { node: 'nodes' }, events: { event: 'events' },
+  overview: { ...WORKLOADS, node: 'nodes' }, map: { service: 'services' }, workloads: WORKLOADS, pods: {}, services: { service: 'services' }, configmaps: {}, nodes: { node: 'nodes' }, events: { event: 'events' },
 };
 
 function clock(date) {

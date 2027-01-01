@@ -135,8 +135,11 @@ const passed = await inChrome(async ({ send, run, shot, check }) => {
       await size(width);
       await open('n=18&key=k');
       check(`the top bar fits in ${width}`, await run(`(() => {
-        const boxes = [...document.querySelectorAll("#topbar > *")].filter((n) => n.checkVisibility() && n.offsetWidth).map((n) => n.getBoundingClientRect()).sort((a, b) => a.left - b.left);
-        return document.documentElement.scrollWidth <= innerWidth && boxes.at(-1).right <= innerWidth && boxes.every((b, i) => !i || b.left >= boxes[i - 1].right - 1);
+        const fits = (row) => { // one row, or two under 800 px
+          const boxes = [...row.children].filter((n) => n.checkVisibility() && n.offsetWidth).map((n) => n.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+          return !boxes.length || (boxes.at(-1).right <= innerWidth && boxes.every((b, i) => !i || b.left >= boxes[i - 1].right - 1));
+        };
+        return document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll("#topbar > .topbar-row")].every(fits) && document.querySelector(".topbar-cluster").offsetWidth > 0;
       })()`));
     }
     await size(390, 844);
@@ -213,7 +216,7 @@ const passed = await inChrome(async ({ send, run, shot, check }) => {
     await sees('the late answer names the old cluster', `${TOAST}.innerText.includes("web in fixture: Kubernetes accepted the change.")`);
     await ask('Restart', web);
     check('the new cluster knows nothing about it', !/Waiting for Kubernetes|Accepted|\bDone\b/.test(await run(`${PANEL}.innerText`)));
-    check('read-only: no confirm button, but the command', await run(`!document.querySelector("${YES}").checkVisibility() && ${says('This cluster is read-only here')} && ${says("--context 'fixture-readonly'")} && ${says('Copy command')}`));
+    check('read-only: no confirm button, but the command', await run(`!document.querySelector("${YES}").checkVisibility() && ${says('This cluster is read-only here')} && ${says("--context 'fixture-readonly'")} && ${says('Copy kubectl command')}`));
     await leave();
 
     await open('n=18&key=k');

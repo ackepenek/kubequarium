@@ -164,7 +164,7 @@ test('listeners hear at most every 100 ms, and clear() at once', (t) => {
   store.apply(set('node', makeNode('n')));
   calls.length = 0;
   store.clear();
-  assert.deepEqual(calls, ['event,namespace,node,pod,service,status,usage,workload']);
+  assert.deepEqual(calls, ['event,ingress,namespace,node,pod,service,status,usage,workload']);
   assert.equal(store.pods.size + store.nodes.size, 0);
   mock.timers.tick(500);
   assert.equal(calls.length, 1);
@@ -311,7 +311,7 @@ test('every state and kind has a drawing in both sizes', () => {
 });
 
 test('only the figure modules and the tokens know the wood', () => {
-  const owners = ['base.css', 'figure.css', 'figure.js', 'kind-icons.js', 'scene-art.js', 'icons.js', 'story-art.js', 'story.css'];
+  const owners = ['base.css', 'figure.css', 'figure.js', 'kind-icons.js', 'scene-art.js', 'icons.js', 'story-art.js', 'story.css', 'map-art.js', 'map.css'];
   for (const file of readdirSync('web').filter((name) => !owners.includes(name))) {
     assert.doesNotMatch(readFileSync(`web/${file}`, 'utf8'), /--(wood|plank|cream|grain|edge|metal)\b|<path|<svg/, file);
   }
@@ -342,7 +342,7 @@ test('colours have enough contrast', () => {
 // ---- fixture ----
 
 const contract = JSON.parse(readFileSync('test/web/contract.json', 'utf8'));
-const KIND_MAPS = { pod: 'pods', workload: 'workloads', service: 'services', node: 'nodes', namespace: 'namespaces', event: 'events' };
+const KIND_MAPS = { pod: 'pods', workload: 'workloads', service: 'services', ingress: 'ingresses',node: 'nodes', namespace: 'namespaces', event: 'events' };
 
 test('the fixture has the shape of the contract, every state and every kind', (t) => {
   clock(t);
@@ -456,4 +456,13 @@ test('the fixture has a history, goes back, and waits while it is paused', async
   assert.equal(web().paused, true);
   assert.equal((await ask(source.act({ verb: 'restart', ...id }))).code, 'invalid');
   source.close();
+});
+
+test('the commands for a node have no namespace, and say what they accept to lose', () => {
+  const node = { kind: 'Node', ns: '', name: 'node-a' }, of = (action) => kubectl({ ...node, ...action }, 'c', { kubeconfig: ['/k'], pathSeparator: ':' }).split("--context 'c' ")[1];
+  assert.equal(of({ verb: 'cordon' }), 'cordon node-a');
+  assert.equal(of({ verb: 'uncordon' }), 'uncordon node-a');
+  assert.equal(of({ verb: 'drain' }), 'drain node-a --ignore-daemonsets');
+  const all = of({ verb: 'drain', force: true, localData: true });
+  for (const flag of ['--ignore-daemonsets', '--delete-emptydir-data', '--force']) assert.ok(all.includes(flag), flag);
 });

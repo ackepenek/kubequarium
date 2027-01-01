@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
@@ -23,11 +22,11 @@ import (
 )
 
 const (
-	maxRevisions   = 50
-	historyTimeout = 13 * time.Second // as writeTimeout
-	revisionKey    = "deployment.kubernetes.io/revision"
-	causeKey       = "kubernetes.io/change-cause"
-	restartKey     = "kubectl.kubernetes.io/restartedAt"
+	maxRevisions = 50
+	readTimeout  = 13 * time.Second // as writeTimeout
+	revisionKey  = "deployment.kubernetes.io/revision"
+	causeKey     = "kubernetes.io/change-cause"
+	restartKey   = "kubectl.kubernetes.io/restartedAt"
 )
 
 // object is raw JSON. A template never goes through the types of client-go: they would lose
@@ -38,44 +37,32 @@ type object = map[string]any
 func (k *kube) history(w http.ResponseWriter, r *http.Request) {
 	history, err := k.readHistory(r)
 	if err != nil {
-		problem := explainWrite(err)
-		sendJSON(w, problemStatus[problem.Code], problem)
+		sendProblem(w, err)
 		return
 	}
 	sendJSON(w, http.StatusOK, history)
 }
 
 func (k *kube) readHistory(r *http.Request) (*apiHistory, error) {
-	invalid := func(message string) (*apiHistory, error) {
-		return nil, &apiProblem{Code: "invalid", Message: message}
-	}
-	query, err := url.ParseQuery(r.URL.RawQuery)
+	query, err := readQuery(r, []string{"context", "kind", "ns", "name"}, nil)
 	if err != nil {
-		return invalid("the address is not valid")
-	}
-	for _, name := range []string{"context", "kind", "ns", "name"} {
-		if len(query[name]) != 1 || query[name][0] == "" {
-			return invalid(name + " is needed, one time")
-		}
-	}
-	if len(query) != 4 {
-		return invalid("there is an unknown field in the address")
+		return nil, err
 	}
 	kind, ns, name := query.Get("kind"), query.Get("ns"), query.Get("name")
 	if historyResource[kind] == "" {
-		return invalid("this kind has no history")
+		return nil, invalid("this kind has no history")
 	}
 	if !validNames(ns, name) {
-		return invalid("the namespace or the name is not valid")
+		return nil, invalid("the namespace or the name is not valid")
 	}
 	if _, ok := k.scope(ns); !ok {
 		return nil, &apiProblem{Code: "outside", Message: k.outsideText()}
 	}
 	client, err := k.client(query.Get("context"))
 	if err != nil {
-		return invalid(err.Error())
+		return nil, invalid(err.Error())
 	}
-	ctx, stop := context.WithTimeout(r.Context(), historyTimeout)
+	ctx, stop := context.WithTimeout(r.Context(), readTimeout)
 	defer stop()
 	now, err := readWorkload(ctx, client, kind, ns, name)
 	if err != nil {
@@ -86,6 +73,14 @@ func (k *kube) readHistory(r *http.Request) (*apiHistory, error) {
 		return nil, err
 	}
 	return toHistory(now, revisions), nil
+}
+
+// validPlace is for kinds that can also be a Node, which has no namespace.
+func validPlace(kind, ns, name string) bool {
+	if kind == "Node" {
+		return ns == "" && validNames("any", name)
+	}
+	return validNames(ns, name)
 }
 
 func validNames(ns, name string) bool {
@@ -158,7 +153,7 @@ type rawRevision struct {
 
 func readWorkload(ctx context.Context, client kubernetes.Interface, kind, ns, name string) (*rawWorkload, error) {
 	w := &rawWorkload{}
-	if err := readRaw(ctx, client, fmt.Sprintf("/apis/apps/v1/namespaces/%s/%s/%s", ns, historyResource[kind], name), "", w); err != nil {
+	if err := readRaw(ctx, client, fmt.Sprintf("/apis/apps/v1/namespaces/%s/%s/%s", ns, historyResource[kind], name), nil, w); err != nil {
 		return nil, err
 	}
 	cleanTemplate(kind, w.Spec.Template)
@@ -184,7 +179,7 @@ func readRevisions(ctx context.Context, client kubernetes.Interface, kind, ns st
 			Data     struct{ Spec struct{ Template object } }
 		}
 	}
-	if err := readRaw(ctx, client, "/apis/apps/v1/namespaces/"+ns+"/"+resource, selector.String(), &list); err != nil {
+	if err := readRaw(ctx, client, "/apis/apps/v1/namespaces/"+ns+"/"+resource, map[string]string{"labelSelector": selector.String()}, &list); err != nil {
 		return nil, err
 	}
 	revisions := []rawRevision{}
@@ -224,10 +219,12 @@ func cleanTemplate(kind string, template object) {
 	delete(labels, appsv1.DefaultDeploymentUniqueLabelKey)
 }
 
-func readRaw(ctx context.Context, client kubernetes.Interface, path, selector string, into any) error {
+func readRaw(ctx context.Context, client kubernetes.Interface, path string, query map[string]string, into any) error {
 	request := client.AppsV1().RESTClient().Get().AbsPath(path).SetHeader("Accept", "application/json")
-	if selector != "" {
-		request.Param("labelSelector", selector)
+	for name, value := range query {
+		if value != "" {
+			request.Param(name, value)
+		}
 	}
 	result := request.Do(ctx)
 	if err := result.Error(); err != nil { // Raw has no message of the cluster

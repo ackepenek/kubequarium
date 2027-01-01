@@ -2,10 +2,13 @@
 import { nextCheck } from './state.js';
 
 const EVERY_MS = 100;
-const MAPS = { namespace: 'namespaces', node: 'nodes', workload: 'workloads', service: 'services', event: 'events', pod: 'pods' };
+const MAPS = { namespace: 'namespaces', node: 'nodes', workload: 'workloads', service: 'services', event: 'events', ingress: 'ingresses', pod: 'pods' };
 const WORKLOADS = ['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob'];
 // Each entry syncs and fails by itself. Workloads come from five sources.
 const ENTRIES = [...Object.keys(MAPS).filter((kind) => kind !== 'workload'), ...WORKLOADS.map((kind) => `workload/${kind}`)];
+
+// Only the map needs these. Without them the rest of the page is complete, so they never make it wait or look broken.
+const EXTRA = ['ingress'];
 
 const entryOf = (kind, source) => (kind === 'workload' ? `workload/${source}` : kind);
 
@@ -16,8 +19,9 @@ function phaseOf(kinds, down) {
   if (entries.some((e) => e.error?.code === 'unauthorized')) return 'login';
   if (['unreachable', 'other'].includes(pods.error?.code)) return pods.syncs ? 'stale' : 'noanswer';
   if (['forbidden', 'outside'].includes(pods.error?.code)) return 'namespace';
-  if (entries.some((e) => !e.synced && !e.error)) return 'loading';
-  return entries.some((e) => e.error) ? 'partly' : 'live';
+  const needed = Object.entries(kinds).filter(([entry]) => !EXTRA.includes(entry)).map(([, e]) => e);
+  if (needed.some((e) => !e.synced && !e.error)) return 'loading';
+  return needed.some((e) => e.error) ? 'partly' : 'live';
 }
 
 export function createStore() {

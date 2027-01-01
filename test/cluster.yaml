@@ -13,10 +13,12 @@ kind: ClusterRole
 metadata: { name: kubequarium }
 rules:
   - { apiGroups: [""], resources: [pods, nodes, events, services, namespaces], verbs: [get, list, watch] }
+  - { apiGroups: [""], resources: [configmaps], verbs: [get, list] }
   - { apiGroups: [""], resources: [pods/log], verbs: [get] }
   - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets], verbs: [get, list, watch] }
   - { apiGroups: [apps], resources: [replicasets, controllerrevisions], verbs: [get, list] }
   - { apiGroups: [batch], resources: [jobs, cronjobs], verbs: [get, list, watch] }
+  - { apiGroups: [networking.k8s.io], resources: [ingresses], verbs: [get, list, watch] }
   - { apiGroups: [metrics.k8s.io], resources: [pods, nodes], verbs: [get, list] }
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -26,7 +28,7 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: kubequa
 subjects: [{ apiGroup: rbac.authorization.k8s.io, kind: User, name: kubequarium-viewer }]
 ---
 # Only for -allow-write. Nobody has this role until you bind it.
-# "patch" on a workload allows more than a restart. Kubernetes has no smaller right for it.
+# "patch" on a workload allows more than a restart, and on a node more than a cordon. Kubernetes has no smaller right for it.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: { name: kubequarium-write }
@@ -34,6 +36,8 @@ rules:
   - { apiGroups: [apps], resources: [deployments/scale, statefulsets/scale], verbs: [patch] }
   - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets], verbs: [patch] }
   - { apiGroups: [""], resources: [pods], verbs: [delete] }
+  - { apiGroups: [""], resources: [pods/eviction], verbs: [create] }
+  - { apiGroups: [""], resources: [nodes], verbs: [patch] }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -209,3 +213,79 @@ spec:
     metadata: { labels: { app: quitter } }
     spec:
       containers: [{ name: app, image: 'busybox:1.37', command: [sh, -c, 'echo "all done"'] }]
+---
+# Its pods run but are never ready.
+apiVersion: v1
+kind: Service
+metadata: { name: dizzy, namespace: trouble }
+spec:
+  selector: { app: dizzy }
+  ports: [{ name: http, port: 80 }]
+---
+# No selector: nobody can see from here where it goes.
+apiVersion: v1
+kind: Service
+metadata: { name: elsewhere, namespace: shop }
+spec:
+  type: ExternalName
+  externalName: pay.example
+---
+# The good way, with two paths. The TLS Secret does not exist, and that does not matter without a controller.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: shop, namespace: shop }
+spec:
+  tls: [{ hosts: [shop.example], secretName: shop-tls }]
+  rules:
+    - host: shop.example
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: web, port: { name: http } } } }
+          - { path: /pay, pathType: Prefix, backend: { service: { name: elsewhere, port: { number: 443 } } } }
+---
+# Three broken ways: no such service, no such port, and a service without pods.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: broken, namespace: shop }
+spec:
+  rules:
+    - host: broken.example
+      http:
+        paths:
+          - { path: /noservice, pathType: Prefix, backend: { service: { name: missing, port: { number: 80 } } } }
+          - { path: /noport, pathType: Prefix, backend: { service: { name: web, port: { number: 81 } } } }
+          - { path: /nopods, pathType: Prefix, backend: { service: { name: nobody, port: { number: 80 } } } }
+---
+# The fourth broken way: no pod is ready. It uses the default backend.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: dizzy, namespace: trouble }
+spec:
+  defaultBackend: { service: { name: dizzy, port: { number: 80 } } }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: web-settings, namespace: shop }
+data:
+  color: teal
+  settings.ini: |
+    greeting=hello
+    retries=3
+binaryData:
+  dot.bin: AAEC
+---
+# One pod of "web" can be evicted at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: web, namespace: shop }
+spec:
+  minAvailable: 2
+  selector: { matchLabels: { app: web } }
+---
+# Both pods of "db" must stay, so an eviction is always refused.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: db, namespace: shop }
+spec:
+  minAvailable: 2
+  selector: { matchLabels: { app: db } }

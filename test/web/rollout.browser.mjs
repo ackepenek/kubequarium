@@ -1,5 +1,6 @@
 // Opens bench.html in headless Chrome: the History tab, going back, the live rollout, pause and resume. It uses the demo cluster.
-// Usage: node test/web/rollout.browser.mjs OUTPUT_FOLDER. It has bench.html, made by "node build.mjs --bench --out DIR".
+// Usage: node test/web/rollout.browser.mjs OUTPUT_FOLDER [PARTS]. It has bench.html, made by "node build.mjs --bench --out DIR".
+// PARTS: names of the functions below, with commas. Default: all.
 import { resolve } from 'node:path';
 import { inChrome, wait } from '../chrome.mjs';
 
@@ -14,7 +15,7 @@ const passed = await inChrome(async ({ send, run, until, press, size, shot, chec
   const back = (row) => `${row}?.querySelector("button[aria-label^='Go back to this']")`;
   const NOW = `${ROWS}.find((r) => r.querySelector(".panel-is-now"))`, OTHER = `${ROWS}.find((r) => !r.querySelector(".panel-is-now"))`;
   const numberOf = (row) => run(`Number(${row}.querySelector("h3").textContent.replace(/\\D/g, ""))`);
-  const footer = (word) => `[...document.querySelectorAll(".panel-foot button")].find((b) => b.textContent === "${word}")`;
+  const footer = (word) => `[...document.querySelectorAll(".panel-actions button")].find((b) => b.textContent === "${word}")`;
   const workload = (id) => `bench.store.workloads.get("${id}")`;
 
   const open = async (hash) => {
@@ -53,7 +54,7 @@ const passed = await inChrome(async ({ send, run, until, press, size, shot, chec
     check('the redraw of each second keeps button and focus', await run('document.activeElement === kept'));
     await press('Enter');
     await must('the dialog', `${DIALOG}.open`);
-    check('the title and the target', await run(`${dialogSays(`Go back web to revision ${wanted}?`)} && ${dialogSays('Demo cluster')} && ${dialogSays('shop')}`));
+    check('the title and the target', await run(`${dialogSays(`Go back to revision ${wanted} of web?`)} && ${dialogSays('Demo cluster')} && ${dialogSays('shop')}`));
     check('what will change, in words', await run(`document.querySelectorAll(".action-dialog-undo li").length > 0 && !/undefined|null/.test(${DIALOG}.innerText)`));
     check('ConfigMaps, the way of the pods, and the command', await run(`${dialogSays('ConfigMaps and Secrets do not go back')} && ${dialogSays('step by step')} && ${DIALOG}.querySelector("code").textContent.endsWith("rollout undo deployment/web --to-revision=${wanted}")`));
     check('the focus is on Cancel', await run('document.activeElement.textContent === "Cancel"'));
@@ -77,6 +78,42 @@ const passed = await inChrome(async ({ send, run, until, press, size, shot, chec
     await must('the dialog', `${DIALOG}.open`);
     await confirm();
     await sees('going back heals lab/typo', `(w => w.generation > 1 && w.ready === w.desired && w.updated === w.desired && w.replicas === w.desired)(${workload('Deployment/lab/typo')})`, 60_000);
+  }
+
+  // Without the History tab: the first step of the problem.
+  async function firstStep() {
+    const STEP = 'document.querySelector(".panel-now")', GO = `${STEP}?.querySelector(".button.main")`;
+    await open('light');
+    await run('window.fake = () => new Promise((r) => { window.late = r; })');
+    await show('deployment', 'lab', 'typo');
+    await sees('while the history is read, the step says so and has no button', `${STEP}?.innerText.includes("Looking for an older version") && !${STEP}.querySelector("button") && window.late`);
+    await run('window.fake = null; bench.source.history({ kind: "Deployment", ns: "lab", name: "typo" }).then((a) => { window.reads--; late(a); })');
+    await sees('then the first step names the older version', `${GO}?.textContent === "Go back to revision 2 (typo:1.4.0)"`);
+    await run('document.querySelector(".panel-tab[data-key=events]").click()');
+    await wait(1200);
+    await run('document.querySelector(".panel-tab[data-key=summary]").click()');
+    await wait(1200);
+    check('the history is read once', await run('reads === 1'));
+    await shot('typo-first-step');
+    await run('document.querySelector(".panel-other").click()');
+    await sees('there are other ways, and the way back stays open', `${STEP}?.innerText.includes("Look at the name") && document.querySelector(".panel-past .panel-again")?.textContent === "Go back to revision 2 (typo:1.4.0)" && !document.querySelector(".panel-past .icon")`);
+    await run('document.querySelector(".panel-past .panel-again").click()');
+    await must('the dialog', `${DIALOG}.open`);
+    check('the dialog is the one of the history', await run(`${dialogSays('Go back to revision 2 of typo?')} && ${dialogSays('What will change')}`));
+    const { uid, generation } = JSON.parse(await run(`JSON.stringify(${workload('Deployment/lab/typo')})`));
+    await confirm();
+    check('with uid and generation', await run('JSON.stringify(sent)') === JSON.stringify([{ verb: 'rollback', kind: 'Deployment', ns: 'lab', name: 'typo', revision: 2, uid, generation }]));
+    await sees('typo gets well, and no step is left', `${workload('Deployment/lab/typo')}.ready === 1 && !document.querySelector(".panel-steps")`, 60_000);
+
+    await open('light');
+    await show('deployment', 'lab', 'crash');
+    await sees('one version only: the old steps', `document.querySelector(".panel-title").textContent === "crash" && ${GO}?.textContent === "Read the log"`);
+    await run('window.fake = async () => ({ ok: false, code: "forbidden", message: "" })');
+    await show('deployment', 'lab', 'forgetful');
+    await sees('no right: the reason and the old steps', `${panelSays('No way back to an older version: You may not read the history')} && ${GO}?.textContent === "Copy a message"`);
+    await run('window.fake = null; bench.source.act({ verb: "pause", kind: "Deployment", ns: "lab", name: "typo" })');
+    await show('deployment', 'lab', 'typo');
+    await sees('paused: the reason', `${panelSays('No way back to an older version: This deployment is paused.')} && ${GO}?.textContent === "Copy the name"`);
   }
 
   async function changedMeanwhile() {
@@ -179,10 +216,16 @@ const passed = await inChrome(async ({ send, run, until, press, size, shot, chec
     await show('deployment', 'shop', 'web', 'history');
     await must('the history', back(OTHER));
     await run(`${back(OTHER)}.click()`);
+    await must('the lock box', 'document.querySelector(".action-dialog-unlock button")');
+    await run('Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => { window.copied = text; } } })');
+    await run('document.querySelector(".action-dialog-unlock button").click()');
+    await sees('the command that allows changes can be copied', 'window.copied === "./kubequarium -allow-write fixture-readonly" && document.querySelector(".action-dialog-unlock button").innerText === "Copied"');
+    await shot('readonly-dialog');
     await sees('read-only: the command, but no confirm button', `${DIALOG}.open && !${YES}.checkVisibility() && ${dialogSays('This cluster is read-only here')} && ${dialogSays('--to-revision=1')}`);
   }
 
   await size(1280, 900);
-  for (const part of [goBack, heal, changedMeanwhile, pause, answers, look, readOnly]) await part();
+  const parts = { goBack, heal, firstStep, changedMeanwhile, pause, answers, look, readOnly };
+  for (const [name, part] of Object.entries(parts)) if (!process.argv[3] || process.argv[3].split(',').includes(name)) await part();
 });
 process.exit(passed ? 0 : 1);

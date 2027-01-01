@@ -2,6 +2,7 @@
 import { arrange, choose, createBoxes, createNews, createRow, createWaiting, focusFirstBox, isOtherPick, keyOf, nothingMatches, putInOrder, setText, showMessage } from './boxes.js';
 import { icon } from './icons.js';
 import { swap } from './motion.js';
+import { objectItems } from './object-menu.js';
 import { cabin, hull, wave } from './scene-art.js';
 import { isOld, matches, nodeState, podState } from './state.js';
 import { bytes, count, draw, el, longName } from './ui.js';
@@ -23,12 +24,13 @@ export function nodesText(nodes) {
 
 // deck: the place for the boxes.
 export function createShip(deck) {
+  const actions = el('button', { class: 'button overview-actions nodes-actions', type: 'button', 'aria-haspopup': 'menu' }, 'Actions', draw(icon('chevron', 12)));
   const parts = { name: el('span', { class: 'nodes-name' }), state: el('span', { class: 'nodes-state small' }), hull: el('div', { class: 'nodes-hull' }), facts: el('p', { class: 'nodes-facts small muted number' }) };
   const water = draw(wave());
   water.classList.add('nodes-wave');
   const ship = el('div', { class: 'nodes-ship' }, draw(cabin()), deck, parts.hull);
   const root = el('article', { class: 'nodes-card' },
-    el('header', { class: 'nodes-head' }, parts.name, parts.state),
+    el('header', { class: 'nodes-head' }, parts.name, parts.state, actions),
     el('div', { class: 'nodes-sea' }, ship, water), parts.facts);
   let shown = '';
   return {
@@ -42,7 +44,10 @@ export function createShip(deck) {
       }
       parts.facts.classList.toggle('muted', load < NEAR);
       parts.facts.classList.toggle('tone-warn', load >= NEAR);
-      if (!parts.name.firstChild) parts.name.append(el('button', { class: 'nodes-open', type: 'button', onclick: open }, longName(node.name)));
+      if (!parts.name.firstChild) {
+        parts.name.append(el('button', { class: 'nodes-open', type: 'button', onclick: open }, longName(node.name)));
+        actions.setAttribute('aria-label', `Actions of ${node.name}`);
+      }
       setText(parts.facts, facts);
       if (shown === tone + text) return;
       if (!shown.startsWith(tone)) swap(parts.hull, draw(hull(tone)));
@@ -140,6 +145,17 @@ export function mount(root, ctx) {
     select();
     fresh = !kinds.pod.syncs;
   }
+
+  // The menu of a ship: the right button, the menu key, a long press, and "m" of help.js. The boxes have their own.
+  function openMenu(event, button) {
+    const root = !event.defaultPrevented && event.target.closest('.nodes-card'), name = root && [...ships].find(([, ship]) => ship.root === root)?.[0];
+    if (!name) return;
+    event.preventDefault();
+    ctx.menu.open({ anchor: root.querySelector(button), title: name, items: objectItems(ctx, { kind: 'node', ns: '', name }) });
+  }
+  page.addEventListener('contextmenu', (event) => openMenu(event, event.target.closest('.nodes-actions') ? '.nodes-actions' : '.nodes-open'));
+  // The buttons "Actions" of all ships
+  page.addEventListener('click', (event) => { if (event.detail < 2 && event.target.closest('.nodes-actions')) openMenu(event, '.nodes-actions'); });
 
   const offStore = store.on((changed) => {
     if (['pod', 'node', 'usage', 'status'].some((kind) => changed.has(kind))) update(isNews());

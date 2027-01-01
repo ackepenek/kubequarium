@@ -1,7 +1,9 @@
 // The place of the user, kept in the address: #c=CONTEXT&v=pods&ns=shop&q=web&f=problems&sel=pod/shop/web-abc&tab=logs
 // The only module that reads the address, and with it the key for changes.
 
-export const VIEWS = ['overview', 'workloads', 'pods', 'services', 'nodes', 'events'];
+export const VIEW_NAMES = { overview: 'Overview', map: 'Map', workloads: 'Workloads', pods: 'Pods', services: 'Services', configmaps: 'ConfigMaps', nodes: 'Nodes', events: 'Events' };
+export const VIEWS = Object.keys(VIEW_NAMES);
+export const FINDER_KEY = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '') ? '⌘ K' : 'Ctrl K'; // opens finder.js
 const SHORT = { context: 'c', view: 'v', ns: 'ns', q: 'q', filter: 'f', sel: 'sel', tab: 'tab' };
 const START = { context: '', view: 'overview', ns: '', q: '', filter: '', sel: null, tab: 'summary' };
 

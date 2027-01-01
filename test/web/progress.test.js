@@ -138,3 +138,15 @@ test('pause and resume are done when the workload shows it, also in the middle o
     assert.equal(judge({ verb }, RESULT, null), 'unclear');
   }
 });
+
+test('a node is closed or open when the list says so, and an evicted pod is done when it is gone', () => {
+  const answer = { ok: true, generation: null };
+  assert.equal(judge({ verb: 'cordon' }, answer, { unschedulable: false }), 'waiting');
+  assert.equal(judge({ verb: 'cordon' }, answer, { unschedulable: true }), 'done');
+  assert.equal(judge({ verb: 'uncordon' }, answer, { unschedulable: true }), 'waiting');
+  assert.equal(judge({ verb: 'uncordon' }, answer, { unschedulable: false }), 'done');
+  assert.equal(judge({ verb: 'cordon' }, answer, null), 'unclear');
+  assert.equal(judge({ verb: 'evict', uid: 'a' }, answer, { uid: 'a' }), 'running');
+  assert.equal(judge({ verb: 'evict', uid: 'a' }, answer, { uid: 'b' }), 'done');
+  assert.equal(judge({ verb: 'evict', uid: 'a' }, answer, null), 'done');
+});

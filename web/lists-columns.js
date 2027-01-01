@@ -2,17 +2,19 @@
 //   value(object, env)  what it is sorted by. env is { store, now, route }
 //   text(object, env)   what the reader sees, if that is not the value. A cell is drawn again only when it changes
 //   cell(object, env)   the elements, if text is not enough
+// map is the name of the objects in the store, objects(store) gives a Map of other rows. pick(object) gives the kind of a row that can be selected.
 import { figure, warningSign } from './figure.js';
 import { kindIcon } from './kind-icons.js';
-import { isProblem, podsOf, podsOfService, podState, rawReason, STATES, stateText, workloadOf, worst } from './state.js';
+import { isProblem, podsOf, podState, rawReason, STATES, stateText, workloadOf, worst } from './state.js';
 import { age, count, draw, el, kindLabel, longName, stateLabel } from './ui.js';
 import { cores, isNear, memText, totalOf } from './usage.js';
+import { tellService } from './ways.js';
 
 const TONES = Object.keys(STATES);
 const stateRank = (state) => (state ? ['bad', 'warn', 'wait', 'fine', 'calm'].indexOf(STATES[state].tone) * 100 + TONES.indexOf(state) : 999);
 
 export const selOf = (kind, { ns, name }) => ({ kind: kind.toLowerCase(), ns: kind === 'Node' ? '' : ns, name });
-const OPENS = ['Pod', 'Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob', 'Service', 'Node'];
+const OPENS = ['Pod', 'Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob', 'Service', 'Ingress', 'Node'];
 export const canOpen = (kind) => OPENS.includes(kind);
 
 export const longKindLabel = (kind, name) => el('span', { class: 'kind-label' }, draw(kindIcon(kind, 16)), longName(name));
@@ -47,14 +49,59 @@ const toned = ({ text, tone }) => el('span', { class: tone && `tone-${tone}`, ti
 
 // The pods behind a service, in words.
 export function servicePods(service, store) {
-  if (!Object.keys(service.selector).length) return { text: 'No selector', tone: 'calm', ready: -1 };
-  const pods = podsOfService(service, store), ready = pods.filter((pod) => pod.ready).length;
-  if (!pods.length) return { text: 'None', tone: 'warn', ready };
-  return ready ? { text: `${ready} ready`, tone: '', ready } : { text: `0 of ${pods.length} ready`, tone: 'warn', ready };
+  const told = tellService(service, store);
+  if (!told) return { text: 'No selector', tone: 'calm', ready: -1 };
+  const { gap, pods, ready } = told;
+  if (gap === 'asleep') return { text: 'Scaled to 0', tone: 'calm', ready };
+  if (gap === 'match') return { text: 'None', tone: 'warn', ready };
+  return ready ? { text: `${ready} ready`, tone: '', ready } : { text: `0 of ${pods.length} ready`, tone: gap && 'warn', ready };
 }
 
 const addressOf = ({ clusterIP, external }) => external[0] || (clusterIP === 'None' ? 'None (headless)' : clusterIP);
 const portText = ({ port, nodePort, protocol }) => `${port}${nodePort ? `:${nodePort}` : ''}${protocol === 'TCP' ? '' : `/${protocol}`}`;
+
+// While the pods are not read, or may not be read, "None" would be a wrong alarm.
+const NOT_KNOWN = { text: 'Not known', tone: 'calm', ready: -1 };
+const listedPods = (service, store) => (store.status.kinds.pod.synced ? servicePods(service, store) : NOT_KNOWN);
+
+// ---- events ----
+
+// What a reason means, in plain words. A reason that is not here stands for itself.
+const EVENT_WORDS = {
+  FailedScheduling: 'No node can take it', Unhealthy: 'Did not pass its health check', BackoffLimitExceeded: 'Failed too often',
+  FailedMount: 'A volume is missing', FailedAttachVolume: 'A volume is missing', FailedCreate: 'Could not make a pod', Evicted: 'Had to leave its node', OOMKilling: 'A program needed too much memory',
+  NodeNotReady: 'Does not answer', NodeReady: 'Is ready', Pulling: 'Gets its image', Pulled: 'Has its image', Created: 'Made a container', Started: 'Started a container',
+  Killing: 'Stops a container', Scheduled: 'Got a node', ScalingReplicaSet: 'Changes the number of pods', SuccessfulCreate: 'Made a pod', SuccessfulDelete: 'Removed a pod',
+  Completed: 'Finished', SawCompletedJob: 'A job finished',
+};
+export function eventWords({ kind, reason, message }) {
+  const isImage = /image/i.test(message);
+  if (reason === 'BackOff') return isImage ? 'Waits to get its image' : 'Keeps stopping';
+  if (reason === 'Failed') return isImage ? 'Cannot get its image' : 'Could not start a container';
+  if (reason === 'NodeNotReady' && kind === 'Pod') return 'Its node does not answer';
+  return EVENT_WORDS[reason] || '';
+}
+
+const grouped = new WeakMap(); // store -> { version, map }. A list asks some times in one drawing.
+
+// One row for each object and reason: id -> the last event, with the count of all.
+export function eventGroups(store) {
+  const known = grouped.get(store);
+  if (known?.version === store.version) return known.map;
+  const map = new Map(), timeOf = ({ time }) => Date.parse(time) || 0;
+  for (const event of store.events.values()) {
+    const id = `${event.kind}/${event.ns}/${event.name}/${event.reason}`, old = map.get(id);
+    const last = old && timeOf(old) > timeOf(event) ? old : event;
+    map.set(id, { ...last, id, count: event.count + (old?.count || 0), warning: event.warning || Boolean(old?.warning) });
+  }
+  grouped.set(store, { version: store.version, map });
+  return map;
+}
+
+function happened(event) {
+  const words = eventWords(event), tone = event.warning ? 'tone-warn' : 'muted';
+  return el('span', { title: `${words} ${event.reason}`.trim() }, el('span', { class: tone }, words || event.reason), words && el('span', { class: 'muted small' }, ` ${event.reason}`));
+}
 
 // ---- columns ----
 
@@ -81,7 +128,7 @@ const problemsFirst = (stateOf) => (o, env) => (isBad(stateOf(o, env)) ? 0 : 1);
 
 export const LISTS = {
   workloads: {
-    title: 'Workloads', kind: 'workload', map: 'workloads', noun: 'workloads',
+    title: 'Workloads', kind: 'workload', map: 'workloads', noun: 'workloads', pick: (o) => o.kind,
     filters: [['', 'All'], ['problems', 'Problems'], ['deployment', 'Deployments'], ['statefulset', 'StatefulSets'], ['daemonset', 'DaemonSets'], ['job', 'Jobs'], ['cronjob', 'CronJobs']],
     rules: [['apps', 'deployments, statefulsets, daemonsets'], ['batch', 'jobs, cronjobs']],
     first: problemsFirst(worstOf),
@@ -97,7 +144,7 @@ export const LISTS = {
     ],
   },
   pods: {
-    title: 'Pods', kind: 'pod', map: 'pods', noun: 'pods',
+    title: 'Pods', kind: 'pod', map: 'pods', noun: 'pods', pick: () => 'Pod',
     filters: [['', 'All'], ['problems', 'Problems'], ['notready', 'Not ready'], ['finished', 'Finished']],
     rules: [['', 'pods']],
     first: problemsFirst(podStateOf),
@@ -127,8 +174,8 @@ export const LISTS = {
   },
   services: {
     title: 'Services', kind: 'service', map: 'services', noun: 'services',
-    filters: [], rules: [['', 'services']],
-    first: () => 0,
+    filters: [['', 'All'], ['problems', 'Problems']], rules: [['', 'services']],
+    first: (o, { store }) => (listedPods(o, store).tone === 'warn' ? 0 : 1),
     sel: (o) => selOf('Service', o),
     columns: [
       { key: 'name', title: 'Name', value: (o) => o.name },
@@ -136,11 +183,11 @@ export const LISTS = {
       { key: 'type', title: 'Type', value: (o) => o.type },
       { key: 'address', title: 'Address', value: addressOf },
       { key: 'ports', title: 'Ports', value: (o) => o.ports.map(portText).join(', ') || 'None' },
-      { key: 'pods', title: 'Pods', value: (o, { store }) => servicePods(o, store).ready, text: (o, { store }) => servicePods(o, store).text, cell: (o, { store }) => toned(servicePods(o, store)) },
+      { key: 'pods', title: 'Pods', value: (o, { store }) => listedPods(o, store).ready, text: (o, { store }) => listedPods(o, store).text, cell: (o, { store }) => toned(listedPods(o, store)) },
     ],
   },
   events: {
-    title: 'Events', kind: 'event', map: 'events', noun: 'events',
+    title: 'Events', kind: 'event', objects: eventGroups, noun: 'events',
     filters: [['', 'All'], ['warnings', 'Warnings']],
     rules: [['', 'events']],
     first: (o) => -(Date.parse(o.time) || 0),
@@ -148,15 +195,15 @@ export const LISTS = {
     tab: 'events',
     columns: [
       { key: 'icon', title: 'Warning', hideTitle: true, value: (o) => (o.warning ? 0 : 1), text: (o) => (o.warning ? 'Warning' : ''), cell: (o) => o.warning && bang('Warning') },
-      { key: 'age', title: 'Age', value: (o) => -(Date.parse(o.time) || 0), text: (o, { now }) => age(o.time, now), number: true },
       { key: 'name', title: 'Object', value: (o) => o.name },
-      { key: 'reason', title: 'Reason', value: (o) => o.reason, cell: (o) => el('span', { class: o.warning && 'tone-warn', title: o.reason }, o.reason) },
+      { key: 'reason', title: 'What happened', value: (o) => eventWords(o) || o.reason, text: (o) => `${o.reason} ${o.warning} ${eventWords(o)}`, cell: happened },
       {
-        key: 'message', title: 'Message', value: (o) => o.message, text: (o) => `${o.reason} ${o.count} ${o.message}`,
+        key: 'message', title: 'Message', value: (o) => o.message, text: (o) => `${o.reason} ${o.warning} ${o.count} ${o.message}`,
         cell: (o) => el('span', { class: 'lists-said', title: o.message },
-          el('span', { class: `lists-why ${o.warning ? 'tone-warn' : ''}` }, `${o.reason}${o.count > 1 ? `, ${count(o.count, 'time')}` : ''}: `), o.message),
+          el('span', { class: `lists-why ${o.warning ? 'tone-warn' : ''}` }, `${eventWords(o) || o.reason}${o.count > 1 ? `, ${count(o.count, 'time')}` : ''}: `), o.message),
       },
-      { key: 'count', title: 'Count', value: (o) => o.count, number: true },
+      { key: 'count', title: 'Times', value: (o) => o.count, number: true },
+      { key: 'age', title: 'Last', value: (o) => -(Date.parse(o.time) || 0), text: (o, { now }) => age(o.time, now), number: true },
     ],
   },
 };

@@ -21,7 +21,7 @@ func main() {
 	kubeconfig := flag.String("kubeconfig", "", "path to a kubeconfig file (default: $KUBECONFIG, then ~/.kube/config)")
 	namespace := flag.String("namespace", "", "use only this namespace (default: all)")
 	port := flag.Int("port", 7878, "port on 127.0.0.1")
-	flag.Func("allow-write", "allow changes in this `context`: scale, restart, delete a pod (can be repeated)", func(name string) error {
+	flag.Func("allow-write", "allow changes in this `context`: scale, restart, roll back, delete or evict a pod, cordon a node (can be repeated)", func(name string) error {
 		allowWrite = append(allowWrite, name)
 		return nil
 	})
@@ -40,11 +40,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	address := "http://" + listener.Addr().String()
-	if k.key != "" {
-		address += "/#key=" + k.key
-	}
-	fmt.Println("Kubequarium is ready:", address)
+	fmt.Println("Kubequarium is ready:", "http://"+listener.Addr().String()+"/#key="+k.key)
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	log.Fatal(server.Serve(listener))
 }

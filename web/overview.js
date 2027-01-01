@@ -1,20 +1,25 @@
 // The overview of design-v2: a list of what needs help, one shelf for each namespace, and single lines for system and nodes.
 // A workload is in the list or on a shelf, never in both.
 import { explain } from './explain.js';
-import { tell, tellNear, tellNode } from './guide.js';
+import { figure } from './figure.js';
+import { tell, tellBreak, tellNear, tellNode } from './guide.js';
 import { HISTORY_KINDS } from './history.js';
 import { icon } from './icons.js';
 import { appear, glide, motionState } from './motion.js';
 import { NO_NODES, nodesText, podCount } from './nodes.js';
 import { arrange, choose, createBoxes, createNews, createRow, createWaiting, focusFirstBox, isOtherPick, keyOf, nothingMatches, putInOrder, setText, showMessage } from './boxes.js';
-import { actionItems } from './pop-menu.js';
+import { kindIcon } from './kind-icons.js';
+import { objectItems } from './object-menu.js';
 import { boat } from './scene-art.js';
-import { gull, scene } from './story-art.js';
+import { cartoon } from './story.js';
+import { gull } from './story-art.js';
 import { isOld, isProblem, matches, nodeState, podsOf, podState, STATES, stateText, workloadOf, worst } from './state.js';
 import { count, draw, el, longName } from './ui.js';
 import { fullest, isNear } from './usage.js';
+import { breaksToTell } from './ways.js';
 
-const SIZE = 42; // px, for all figures of this view
+const SIZE = 42; // px, for the figures of the list
+const SHELF_SIZE = 48; // px, for the boxes on a shelf
 const MOST_ON_SHELF = 4, NEWEST_FINISHED = 3;
 const MOST_ROWS = 8, FIRST_ROWS = 6; // more than 8 rows: 6 and a button
 export const CALM_MS = 60_000; // so long a workload must be fine before it leaves the list
@@ -75,14 +80,22 @@ export const isAllReady = ({ workload, pods }, stateOf) => {
   return states.length > 0 && states.length >= (workload?.desired || 0) && states.every((state) => state === 'ready');
 };
 
+// Nothing is wrong, and nothing is on its way. A starting pod is not fine yet.
+export function isSettled({ kind, workload, pods }, stateOf) {
+  const states = pods.map(stateOf).filter((state) => state !== 'leaving'), wanted = HISTORY_KINDS.includes(kind) ? workload?.desired || 0 : 0;
+  return states.length >= wanted && states.every((state) => state === 'ready' || state === 'done');
+}
+
 // Keeps `troubled` up to date: workload id -> { tone, since }. A workload comes in at once. It goes out only after CALM_MS
 // without a problem, so that one that breaks again and again does not travel up and down. since: when it got fine, or null.
+// isLost(pod): its node does not answer. The node is in the list then, and the workload stays on its shelf.
 // Returns when the next one may go, or null.
-export function settle(troubled, cards, stateOf, now) {
+export function settle(troubled, cards, stateOf, now, isLost = () => false) {
   let next = null;
   for (const { id, pods } of cards) {
-    const problem = pods.map(stateOf).filter(isProblem), known = troubled.get(id);
-    if (problem.length) troubled.set(id, { tone: STATES[worst(problem)].tone, since: null });
+    const problem = pods.filter((pod) => !isLost(pod)).map(stateOf).filter(isProblem), known = troubled.get(id);
+    if (!problem.length && pods.some(isLost)) troubled.delete(id);
+    else if (problem.length) troubled.set(id, { tone: STATES[worst(problem)].tone, since: null });
     else if (known) {
       known.since ??= now;
       if (now - known.since >= CALM_MS) troubled.delete(id);
@@ -106,10 +119,36 @@ export function helpText(card, stateOf, textOf, shortOf) {
   return { state: stateOf(pod), text: textOf(pod), why: [shortOf(pod), ...others].join(', '), number, pod };
 }
 
-export function titleText(pods, problems, nodes = 0) {
-  if (problems) return pods === 1 ? 'The pod needs help' : `${problems} of ${pods} pods ${problems === 1 ? 'needs' : 'need'} help`;
-  if (nodes) return `${count(nodes, 'node')} ${nodes === 1 ? 'needs' : 'need'} help`;
-  return pods === 1 ? 'The pod is fine' : pods ? `All ${pods} pods are fine` : 'No pods';
+// problems: { nodes, workloads, pods } that need help. pods: only those without a workload.
+export function titleText({ nodes = 0, workloads = 0, pods = 0 }, { total, waiting = 0, ns = '' }) {
+  const parts = [nodes && count(nodes, 'node'), workloads && count(workloads, 'workload'), pods && count(pods, 'pod')].filter(Boolean), all = nodes + workloads + pods, where = ns && ` in ${ns}`;
+  if (parts.length > 1) return `${all} things${where} need help: ${parts.join(', ')}`;
+  // A node is in no namespace.
+  if (all) return `${parts[0]}${nodes && ns ? ` with pods of ${ns}` : where} ${all === 1 ? 'needs' : 'need'} help`;
+  if (waiting) return `Nothing${where} needs help, ${waiting} ${waiting === 1 ? 'is' : 'are'} not ready yet`;
+  return total === 1 ? `The pod${where} is fine` : total ? `All ${total} pods${where} are fine` : `No pods${where}`;
+}
+
+// What the gull says when nothing needs help. It does not speak for something that it could not look at.
+export function calmStory(waiting, sawNodes) {
+  if (waiting) return { scene: 'wait', title: 'Nothing needs help', text: `${count(waiting, 'workload')} ${waiting === 1 ? 'is' : 'are'} not ready yet. That can take a moment.` };
+  if (!sawNodes) return { scene: 'ready', title: 'All pods are well', text: 'I see no box that needs help. I could not look at the nodes.' };
+  return { scene: 'ready', title: 'All is well', text: 'I see no box that needs help. When one does, I show you what happened and what to do.' };
+}
+
+// "3 pods match "web"". What has no pods counts as a workload.
+export function matchText(q, { pods, empty, nodes }) {
+  const parts = [pods && count(pods, 'pod'), empty && count(empty, 'workload'), nodes && count(nodes, 'node')].filter(Boolean);
+  return `${inWords(parts)} ${pods + empty + nodes === 1 ? 'matches' : 'match'} "${q}"`;
+}
+
+// The line of a workload that lost pods with a node.
+export const lostText = (text, lost, nodes) => (/ ready/.test(text) ? `${text}, ${lost} lost with ${inWords(nodes)}` : `Lost with ${inWords(nodes)}`);
+
+// How the workloads of the system are.
+export function systemState({ listed, lost, waiting }) {
+  const parts = [listed && `${listed} in the list above`, lost && `${lost} with pods on a lost node`, waiting && `${waiting} not ready yet`].filter(Boolean);
+  return parts.length ? parts.join(', ') : 'all fine';
 }
 
 // Why a namespace has no shelf.
@@ -119,16 +158,6 @@ export function goneText(all, problems) {
 }
 
 export const inWords = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(''));
-
-// The menu of a workload on a shelf. read() gives the workload of now, or null if it is gone: then there is no menu.
-export function shelfItems(ctx, sel, read) {
-  const workload = read(), show = (tab) => () => ctx.nav.go({ sel, tab });
-  return workload && [
-    { id: 'details', text: 'Details', icon: 'details', run: show('summary') },
-    ...(HISTORY_KINDS.includes(workload.kind) ? [{ id: 'history', text: 'History', icon: 'history', run: show('history') }] : []),
-    ...actionItems(ctx, workload.kind, read),
-  ];
-}
 
 // ---- parts of the page ----
 
@@ -142,29 +171,35 @@ const mark = (node, on) => { if (on) node.setAttribute('aria-current', 'true'); 
 // Before something leaves the page: the focus must not get lost with it.
 const passFocus = (root) => { if (root.contains(document.activeElement)) document.getElementById('view').focus({ preventScroll: true }); };
 
+const createActions = (name) => el('button', { class: 'button overview-actions', type: 'button', 'aria-label': `Actions of ${name}`, 'aria-haspopup': 'menu' }, 'Actions', draw(icon('chevron', 12)));
+
 // One workload on a shelf: its boxes, its name, and one line.
-function createPlace(model, { boxes, nav, openMenu }) {
+function createPlace(model, { boxes, nav }) {
   const stack = el('div', { class: 'overview-boxes', role: 'group' });
   const more = el('a', { class: 'overview-more muted number', hidden: true });
-  const open = el('button', { class: 'overview-open', type: 'button', onclick: () => { const sel = selOf(place.model); if (sel) nav.go({ sel }); } }, longName(model.name));
-  const actions = el('button', { class: 'button icon-only quiet overview-actions', type: 'button', title: 'Actions', 'aria-label': `Actions of ${model.name}`, 'aria-haspopup': 'menu', onclick: ({ detail }) => { if (detail < 2) openMenu(place); } }, draw(icon('dots')));
+  const open = el('button', { class: 'overview-open', type: 'button', 'aria-keyshortcuts': 'M' }, longName(model.name));
+  const actions = createActions(model.name);
   const line = el('p', { class: 'overview-count small muted' });
-  const root = el('li', { class: 'overview-place' }, el('div', { class: 'overview-stand' }, stack, more), el('div', { class: 'shelf-line' }), el('div', { class: 'overview-name' }, open, actions), line);
-  const place = { root, model, open, actions, row: null, allReady: null, closed: null };
+  const root = el('li', { class: 'overview-place' }, el('div', { class: 'overview-stand' }, stack, more), el('div', { class: 'shelf-line' }), el('div', { class: 'overview-name' }, draw(kindIcon(model.kind, 20)), open, actions), line);
+  const place = { root, model, open, actions, sel: null, menuSel: null, row: null, allReady: null, closed: null };
   place.row = createRow(stack, { closed: () => place.closed?.() });
 
   place.update = (next, options) => {
-    const { fresh, live, stateOf, textOf } = options, { row } = place, { shown } = next;
+    const { fresh, live, stateOf, textOf, isLost } = options, { row } = place, { shown } = next;
     place.model = next;
     const drawn = fresh ? [] : [...row.boxes.keys()], limit = shown.length > MOST_ON_SHELF ? MOST_ON_SHELF - 1 : MOST_ON_SHELF;
     // What comes or goes is always on the shelf, and never behind the "+25".
     const chosen = choose(shown, stateOf, new Set(drawn), limit, { finished: NEWEST_FINISHED, first: (pod) => ['starting', 'warming', 'leaving'].includes(stateOf(pod)) });
-    boxes.fill(row, arrange(drawn, chosen, new Set(shown.map(keyOf))), { ...options, size: SIZE });
+    boxes.fill(row, arrange(drawn, chosen, new Set(shown.map(keyOf))), { ...options, size: SHELF_SIZE });
 
-    const text = countText(next, stateOf, textOf), rest = shown.length - chosen.length, sel = selOf(next);
+    const lost = next.pods.filter(isLost), known = countText(next, stateOf, textOf), text = lost.length ? lostText(known, lost.length, [...new Set(lost.map((pod) => pod.node))]) : known;
+    const rest = shown.length - chosen.length, sel = selOf(next);
+    place.sel = place.menuSel = sel;
     setText(line, text);
+    line.classList.toggle('muted', !lost.length);
+    line.classList.toggle('tone-warn', Boolean(lost.length));
     if (open.disabled !== !sel) open.disabled = !sel;
-    actions.hidden = !next.workload; // the panel does not know it either
+    actions.hidden = !sel; // the panel does not know it either
     open.title = `${next.kind} ${next.name}`;
     open.setAttribute('aria-label', `${next.name}, ${next.kind}`);
     stack.setAttribute('aria-label', `${next.name}, ${next.kind}, ${text}`);
@@ -182,43 +217,48 @@ function createPlace(model, { boxes, nav, openMenu }) {
   return place;
 }
 
-// The list "what needs help". A row is one button.
-function createHelp(boxes, nav) {
+// The list "what needs help". A row has its figure, a button that opens the details, and the button "Actions".
+function createHelp(boxes) {
   const list = el('ul', { class: 'overview-help' }), rows = new Map(); // id -> row
 
+  // A box in the list is a box as on a shelf, with the same menu. A node has a ship, and a workload without pods only a picture.
+  function createFigure(own, { pod, state }) {
+    if (pod) return boxes.single(own, pod, state, SIZE, 'overview-figure').slot;
+    return el('span', { class: 'overview-figure' }, state && draw(figure(state, SIZE)));
+  }
   function createRowOf(entry) {
-    const slot = el('span', { class: 'overview-figure' }), label = el('span', { class: 'overview-label' }), why = el('span', { class: 'overview-why muted' }), number = el('span', { class: 'overview-number small muted number' });
-    const button = el('button', { class: 'overview-row boxes-stop', type: 'button', onclick: () => nav.go({ sel: row.entry.sel }), onpointerenter: () => row.box && boxes.stage.greet(row.box) },
-      slot, el('span', { class: 'overview-who' }, el('b', null, longName(entry.name)), el('span', { class: 'muted' }, entry.where)), label, why, number);
-    const row = { root: el('li', null, button), button, slot, label, why, number, entry, box: null, tone: null };
-    if (entry.state) boxes.stage.add((row.box = { slot, state: entry.state, size: SIZE, still: false }));
-    return row;
+    const own = createRow(null), slot = createFigure(own, entry), box = own.boxes.get('overview-figure') || null;
+    const label = el('span', { class: 'overview-label' }), why = el('span', { class: 'overview-why muted' }), number = el('span', { class: 'overview-number small muted number' }), actions = createActions(entry.name);
+    const button = el('button', { class: 'overview-row boxes-stop', type: 'button', 'aria-keyshortcuts': 'M' }, el('span', { class: 'overview-who' }, el('b', null, longName(entry.name)), el('span', { class: 'muted' }, entry.where)), label, why, number);
+    return { root: el('li', { class: 'overview-item' }, slot, button, actions), button, slot, label, why, number, actions, entry, own, box, tone: null, get sel() { return this.entry.sel; }, get menuSel() { return this.entry.menuSel; }, get model() { return this.entry; } };
   }
   function remove(id, row) {
     passFocus(row.root);
-    if (row.box) boxes.stage.remove(row.box);
+    if (row.box) boxes.remove(row.box);
     row.root.remove();
     rows.delete(id);
   }
 
   return {
     root: list, rows,
-    // entries: [{ id, name, where, sel, tone, text, why, number, state, restarts }]. A node has no state, and gets a ship.
-    update(entries, live) {
+    // entries: [{ id, name, kind, where, sel, menuSel, tone, text, why, number, state, pod, restarts }]. A node has no state, and gets a ship.
+    update(entries, live, now) {
       const wanted = new Set(entries.map((entry) => entry.id)), changes = [], fresh = [];
       for (const [id, row] of rows) if (!wanted.has(id)) remove(id, row);
+      for (const { id, pod } of entries) if (pod && rows.get(id)?.box === null) remove(id, rows.get(id)); // now it has a box
       for (const entry of entries) {
         const known = rows.get(entry.id), row = known || createRowOf(entry), before = row.entry;
         if (!known) { rows.set(entry.id, row); fresh.push(row); }
         row.entry = entry;
         if (row.box) {
+          if (entry.pod) boxes.describe(row.box, entry.pod, now);
           const from = known ? row.box.state : 'ready', again = known && entry.restarts > before.restarts && ['crash', 'oom'].includes(entry.state);
           if (!known || from !== entry.state || again) {
             row.box.state = entry.state;
             changes.push({ box: row.box, from, to: entry.state, group: list, quiet: !live });
             if (known && live && entry.state === 'ready') row.cheers = true;
           }
-        } else if (row.tone !== entry.tone) row.slot.replaceChildren(draw(boat(entry.tone, SIZE)));
+        } else if (!entry.state && row.tone !== entry.tone) row.slot.replaceChildren(draw(boat(entry.tone, SIZE)));
         row.tone = entry.tone;
         const name = `overview-label ${entry.tone === 'fine' ? 'muted' : `tone-${entry.tone}`}`;
         if (row.label.className !== name) row.label.className = name;
@@ -264,15 +304,15 @@ function createRing() {
 // The gull tells one problem at a time, with its cartoon, and opens the way to solve it. A click on it shows the next one,
 // and point(entry) shows where that is.
 function createGuide(nav, point) {
-  const picture = el('div', { class: 'guide-picture' }), title = el('h2', null), text = el('p', null), place = el('span', { class: 'small muted number' });
+  const picture = el('div', { class: 'guide-picture' }), title = el('h2', null), text = el('p', null), place = el('span', { class: 'guide-place small muted number' });
   const go = el('button', { class: 'button main guide-go', type: 'button', onclick: () => nav.go({ sel: entries.find(({ id }) => id === current).sel, tab: 'summary' }) }, 'Show me what to do');
   const next = el('button', { class: 'button quiet guide-next', type: 'button', onclick: () => step() }, 'Next problem');
   const buttons = el('div', { class: 'guide-buttons' }, go, next, place);
-  const bird = draw(gull(88)), caller = el('button', { class: 'guide-gull', type: 'button', onclick: call }, bird);
+  const bird = draw(gull(64)), caller = el('button', { class: 'guide-gull', type: 'button', onclick: call }, bird);
   // Only a click on the gull speaks. The words above also change with new data, and that would be too much to hear.
   const voice = el('div', { class: 'for-readers', 'aria-live': 'polite' });
-  const root = el('section', { class: 'guide', 'aria-label': 'Guide' }, picture, el('div', { class: 'guide-says' }, caller, el('div', { class: 'guide-words' }, title, text, buttons)), voice);
-  let entries = [], current = null, drawn = '', followed = null, old = false, hop = null;
+  const root = el('section', { class: 'guide', 'aria-label': 'Guide' }, picture, el('div', { class: 'guide-says' }, caller, el('div', { class: 'guide-words' }, el('div', null, title, text), buttons)), voice);
+  let entries = [], calm = calmStory(0, true), current = null, drawn = '', followed = null, old = false, hop = null;
 
   function step() {
     current = entries[(entries.findIndex(({ id }) => id === current) + 1) % entries.length].id;
@@ -280,24 +320,29 @@ function createGuide(nav, point) {
   }
   function call() {
     if (entries.length) step();
-    voice.replaceChildren(el('p', null, entries.length ? `${title.textContent}. ${text.textContent}` : 'All is well. I see no box that needs help.')); // a fresh element: the same words are read again
+    voice.replaceChildren(el('p', null, `${title.textContent}. ${text.textContent}`)); // a fresh element: the same words are read again
     hop?.cancel();
     hop = motionState() === 'on' && !old ? bird.animate([{ transform: 'none' }, { transform: 'translateY(-8px) rotate(-6deg)', offset: .4 }, { transform: 'scale(1.05, .94)', offset: .75 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' }) : null;
     point(entries.find(({ id }) => id === current));
   }
   function show() {
-    const entry = entries.find(({ id }) => id === current) || entries[0], story = entry?.story || { scene: 'ready', title: 'All is well', text: 'You have nothing to do. When a box needs help, I show you what happened and what to do.' };
+    const entry = entries.find(({ id }) => id === current) || entries[0], story = entry?.story || calm, at = entries.indexOf(entry);
     current = entry?.id ?? null;
+    // With the same key the cartoon goes on.
     const key = `${current} ${story.scene}`;
-    if (key !== drawn) picture.replaceChildren(draw(scene(story.scene))); // else the cartoon goes on
+    if (key !== drawn) picture.replaceChildren(...cartoon(story.scene));
     drawn = key;
     setText(title, story.title);
     setText(text, story.text);
     buttons.hidden = !entry;
     go.hidden = !entry?.sel;
-    next.hidden = place.hidden = entries.length < 2;
-    setText(place, `${entries.indexOf(entry) + 1} of ${entries.length}`);
-    const name = entries.length > 1 ? 'Show me the next problem' : entry ? 'Show me where it is' : 'Is all well?';
+    next.hidden = entries.length < 2;
+    // The numbers count what is in the list below. A hint is no problem, and a broken way is on the map.
+    const problems = entries.filter(({ hint, way }) => !hint && !way).length, isHint = Boolean(entries[(at + 1) % entries.length]?.hint), word = isHint ? 'hint' : 'problem';
+    place.hidden = !entry?.hint && !entry?.way && problems < 2;
+    setText(place, entry?.hint ? 'Only a hint' : entry?.way ? 'A broken way, see the map' : `${at + 1} of ${problems}`);
+    setText(next, `Next ${word}`);
+    const name = entries.length > 1 ? `Show me the next ${word}` : entry ? entry.way ? 'Tell me again' : 'Show me where it is' : 'Is all well?';
     if (caller.title === name) return;
     caller.title = name;
     caller.setAttribute('aria-label', name);
@@ -305,7 +350,7 @@ function createGuide(nav, point) {
   return {
     root,
     current: () => current,
-    update(all) { entries = all.filter(({ story }) => story); show(); },
+    update(all, calmNow) { entries = all.filter(({ story }) => story); calm = calmNow; show(); },
     // The panel has the same cartoon, so this one stops while the panel is open.
     // The guide goes to a new selection once. After that the reader may go on to another problem.
     select(sel, isOldData) {
@@ -326,18 +371,19 @@ export function mount(root, ctx) {
   const { store, nav } = ctx, isNews = createNews(store);
   const page = el('div', { class: 'overview' });
   root.append(page);
-  const boxes = createBoxes(page, ctx), help = createHelp(boxes, nav), ring = createRing(), guide = createGuide(nav, pointTo);
+  const boxes = createBoxes(page, ctx), help = createHelp(boxes), ring = createRing(), guide = createGuide(nav, pointTo);
   const title = el('h1', null), showAll = el('button', { class: 'button quiet overview-all', type: 'button', hidden: true, onclick: () => { all = !all; update(false); } });
+  const matchLine = el('span', { role: 'status' }), match = el('div', { class: 'overview-match', hidden: true }, matchLine, el('button', { class: 'button quiet', type: 'button', onclick: () => nav.go({ q: '' }) }, 'Clear search'));
   const waiting = createWaiting(), shelves = el('div', null), systemShelves = el('div', { id: 'overview-system' });
   const systemText = el('span', { class: 'muted' });
   const systemButton = el('button', { class: 'overview-show', type: 'button', 'aria-controls': 'overview-system', onclick: () => { systemOpen = !systemOpen; update(false); } });
   const system = createLine('System', systemText, systemButton);
   const nodesLine = el('span', { class: 'muted' }), nodesLink = el('a', { class: 'overview-show', 'aria-label': 'Show the nodes' }, 'Show');
   const nodes = createLine('Nodes', nodesLine, nodesLink);
-  page.append(title, guide.root, help.root, showAll, waiting.root, shelves, system, systemShelves, nodes);
+  page.append(title, guide.root, match, help.root, showAll, waiting.root, shelves, system, systemShelves, nodes);
 
   const groups = new Map(), troubled = new Map(); // namespace -> its shelf; troubled: see settle()
-  let route = nav.get(), fresh = true, all = false, systemOpen = false, timer = null, menuOf = null; // menuOf: the place with the open menu
+  let route = nav.get(), fresh = true, all = false, systemOpen = false, timer = null, menuOf = null; // menuOf: the row or place with the open menu
 
   function dropPlace(group, id, place) {
     passFocus(place.root);
@@ -368,12 +414,12 @@ export function mount(root, ctx) {
   function updateGroup({ ns, cards }, options) {
     if (!groups.has(ns)) {
       const text = el('span', { class: 'muted' }), shelf = el('ul', { class: 'overview-shelf' });
-      groups.set(ns, { root: el('section', { class: 'overview-group', 'aria-label': `Namespace ${ns}` }, el('h2', null, longName(ns)), text, shelf), text, shelf, places: new Map() });
+      groups.set(ns, { root: el('section', { class: 'overview-group', 'aria-label': `Namespace ${ns}` }, el('h2', null, draw(kindIcon('Namespace', 24)), longName(ns)), text, shelf), text, shelf, places: new Map() });
     }
     const group = groups.get(ns), wanted = new Map(cards.filter((card) => !troubled.has(card.id)).map((card) => [card.id, card]));
     for (const [id, place] of group.places) if (!wanted.has(id)) retire(group, id, place, options);
     for (const [id, card] of wanted) {
-      const place = group.places.get(id) || createPlace(card, { boxes, nav, openMenu });
+      const place = group.places.get(id) || createPlace(card, { boxes, nav });
       group.places.set(id, place);
       place.closed = null;
       place.root.removeAttribute('data-leaving');
@@ -389,24 +435,30 @@ export function mount(root, ctx) {
 
   function entryOf(card, { now, stateOf, textOf }) {
     const { state, text, why, number, pod } = helpText(card, stateOf, textOf, (one) => explain(one, stateOf(one), store, now).short);
-    const { tone, since } = troubled.get(card.id);
-    const sel = (card.pods.length > 1 && selOf(card)) || (pod ? { kind: 'pod', ns: pod.ns, name: pod.name } : selOf(card));
-    return { id: card.id, name: card.name, where: card.ns, sel, story: pod && tell(card.name, pod, state, store, now), rank: tone === 'bad' ? 1 : 2, tone: since === null ? tone : 'fine', text, why, number, state, restarts: card.pods.reduce((sum, { restarts }) => sum + restarts, 0) };
+    const { tone, since } = troubled.get(card.id), own = selOf(card);
+    const sel = (card.pods.length > 1 && own) || (pod ? { kind: 'pod', ns: pod.ns, name: pod.name } : own);
+    return { id: card.id, name: card.name, kind: card.kind, where: card.ns, sel, menuSel: own || sel, pod, story: since === null && pod && tell(card.name, pod, state, store, now), rank: tone === 'bad' ? 1 : 2, tone: since === null ? tone : 'fine', text, why, number, state, restarts: card.pods.reduce((sum, { restarts }) => sum + restarts, 0) };
   }
 
-  // Nodes with a problem are on top of the list: all pods on them have it too.
-  const nodeEntry = (node) => {
-    const { tone, text } = nodeState(node);
-    return { story: tellNode(node, { tone, text }), id: `Node//${node.name}`, name: node.name, where: 'Node', sel: { kind: 'node', ns: '', name: node.name }, rank: tone === 'bad' ? 0 : .5, tone, text, why: tone === 'bad' ? 'The node does not answer' : '', number: '', state: null, restarts: 0 };
+  // Nodes with a problem are on top of the list. Pods that are lost with a node are told here, and not one by one.
+  const nodeEntry = (node, cards, isLost) => {
+    const { tone, text } = nodeState(node), sel = { kind: 'node', ns: '', name: node.name }, isOn = (pod) => pod.node === node.name && isLost(pod);
+    const names = cards.filter((card) => card.pods.some(isOn)).map(({ name }) => name), lost = cards.flatMap((card) => card.pods).filter(isOn).length;
+    const why = tone === 'bad' ? names.length ? `Lost with it: ${inWords(names)}` : node.conditions?.some(({ type, status }) => type === 'Ready' && status === 'False') ? 'It says that it cannot work now' : 'It does not answer' : node.unschedulable ? 'Somebody closed it for new pods (cordon)' : '';
+    return { story: tellNode(node, { tone, text }), id: `Node//${node.name}`, name: node.name, kind: 'Node', where: 'Node', sel, menuSel: sel, pod: null, rank: tone === 'bad' ? 0 : .5, tone, text, why, number: lost ? `${count(lost, 'pod')} lost` : '', state: null, restarts: 0 };
   };
 
   // No problem yet, so it is not in the list. Only the gull tells it, after the problems.
-  const nearEntry = (pod) => ({ id: `near/${pod.id}`, card: workloadOf(pod, store).id, pod: keyOf(pod), sel: { kind: 'pod', ns: pod.ns, name: pod.name }, story: tellNear(workloadOf(pod, store).name, fullest(pod, store)) });
+  const nearEntry = (pod) => ({ id: `near/${pod.id}`, hint: true, card: workloadOf(pod, store).id, pod: keyOf(pod), sel: { kind: 'pod', ns: pod.ns, name: pod.name }, story: tellNear(workloadOf(pod, store).name, fullest(pod, store)) });
 
-  function updateLines(models, open, lostNodes) {
-    const cards = models.filter((model) => model.system).flatMap((model) => model.cards), bad = cards.filter((card) => troubled.has(card.id)).length;
+  // Not in the list either: its place is the map.
+  const wayEntry = (one) => ({ id: `way/${one.sel.kind}/${one.sel.ns}/${one.sel.name} ${one.text}`, way: true, sel: one.sel, story: tellBreak(one) });
+
+  function updateLines(models, open, lostNodes, { stateOf, isLost }) {
+    const cards = models.filter((model) => model.system).flatMap((model) => model.cards), calm = cards.filter((card) => !troubled.has(card.id));
+    const lost = calm.filter((card) => card.pods.some(isLost)).length, waits = calm.filter((card) => !card.pods.some(isLost) && !isSettled(card, stateOf)).length;
     system.hidden = !cards.length || Boolean(route.ns || route.q);
-    setText(systemText, `${count(cards.length, 'workload')} in ${inWords(models.filter((model) => model.system).map((model) => model.ns))}, ${bad ? `${bad} in the list above` : 'all fine'}`);
+    setText(systemText, `${count(cards.length, 'workload')} in ${inWords(models.filter((model) => model.system).map((model) => model.ns))}, ${systemState({ listed: cards.length - calm.length, lost, waiting: waits })}`);
     setText(systemButton, open ? 'Hide' : 'Show');
     systemButton.setAttribute('aria-label', `${open ? 'Hide' : 'Show'} the workloads of the system`);
     systemButton.setAttribute('aria-expanded', String(open));
@@ -424,37 +476,46 @@ export function mount(root, ctx) {
   function update(live) {
     const { phase, kinds } = store.status, now = ctx.now(), old = isOld(store.status);
     const states = new Map([...store.pods.values()].map((pod) => [pod, podState(pod, now, store)])), stateOf = (pod) => states.get(pod);
-    const models = groupsOf(store, route, now), cards = models.flatMap((model) => model.cards), shown = cards.flatMap((card) => card.shown);
-    const problems = shown.filter((pod) => isProblem(stateOf(pod))).length, reading = phase === 'loading';
-    const textOf = (pod) => stateText(pod, now, store), options = { fresh, live, now, stateOf, textOf };
+    // How things are does not depend on the search: `all` is the choice of a namespace, `models` is what the search leaves.
+    const everything = groupsOf(store, { ...route, q: '', filter: '' }, now), models = route.q || route.filter ? groupsOf(store, route, now) : everything;
+    const allCards = everything.flatMap((model) => model.cards), cards = models.flatMap((model) => model.cards), pods = allCards.flatMap((card) => card.pods);
+    const reading = phase === 'loading', isLost = (pod) => stateOf(pod) === 'unknown' && store.nodes.get(pod.node)?.ready === false;
+    const textOf = (pod) => stateText(pod, now, store), options = { fresh, live, now, stateOf, textOf, isLost };
 
-    const next = settle(troubled, cards, stateOf, now);
+    const next = settle(troubled, allCards, stateOf, now, isLost);
     clearTimeout(timer);
     timer = next === null ? null : setTimeout(() => update(false), Math.max(0, next - now) + 50);
 
-    const lost = route.ns || route.q ? [] : [...store.nodes.values()].filter((node) => nodeState(node).tone !== 'fine');
-    const entries = [...lost.map(nodeEntry), ...cards.filter((card) => troubled.has(card.id)).map((card) => entryOf(card, options))]
+    // With a namespace only the nodes that lost pods of it.
+    const sick = [...store.nodes.values()].filter((node) => nodeState(node).tone !== 'fine' && (!route.ns || pods.some((pod) => pod.node === node.name && isLost(pod))));
+    const entries = [...sick.map((node) => nodeEntry(node, allCards, isLost)), ...allCards.filter((card) => troubled.has(card.id)).map((card) => entryOf(card, options))]
       .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, 'en', { numeric: true }) || (a.where < b.where ? -1 : 1));
-    const many = entries.length > MOST_ROWS;
+    const found = new Set([...cards.map(({ id }) => id), ...sick.filter((node) => matches('node', node, route, store, now)).map(({ name }) => `Node//${name}`)]);
+    const listed = route.q ? entries.filter(({ id }) => found.has(id)) : entries, many = listed.length > MOST_ROWS;
+    const broken = allCards.filter(({ id }) => troubled.get(id)?.since === null), alone = broken.filter(({ kind }) => kind === 'Pod').length;
+    const waits = allCards.filter((card) => !troubled.has(card.id) && !card.pods.some(isLost) && !isSettled(card, stateOf)).length;
 
-    setText(title, reading ? 'Reading the cluster' : titleText(shown.length, problems, lost.length));
+    setText(title, reading ? 'Reading the cluster' : titleText({ nodes: sick.length, workloads: broken.length - alone, pods: alone }, { total: pods.length, waiting: waits, ns: route.ns }));
     page.classList.toggle('overview-old', old);
     boxes.stage.run(!old);
-    const changes = help.update(many && !all ? entries.slice(0, FIRST_ROWS) : entries, live);
-    help.root.hidden = !entries.length;
-    guide.root.hidden = reading || !shown.length;
-    guide.update([...entries, ...shown.filter((pod) => !isProblem(stateOf(pod)) && isNear(pod, store)).map(nearEntry)]);
+    const changes = help.update(many && !all ? listed.slice(0, FIRST_ROWS) : listed, live, now);
+    help.root.hidden = !listed.length;
+    const ways = reading ? [] : breaksToTell(store, route.ns, now).map(wayEntry);
+    guide.root.hidden = reading || (!pods.length && !entries.length && !ways.length);
+    guide.update([...entries, ...ways, ...pods.filter((pod) => !isProblem(stateOf(pod)) && isNear(pod, store)).map(nearEntry)], calmStory(waits, store.nodes.size > 0));
     showAll.hidden = !many;
-    setText(showAll, all ? 'Show less' : `Show all ${entries.length}`);
+    setText(showAll, all ? 'Show less' : `Show ${listed.length - FIRST_ROWS} more`);
+    match.hidden = !route.q || reading || !(models.length || listed.length);
+    if (!match.hidden) setText(matchLine, matchText(route.q, { pods: cards.flatMap((card) => card.shown).length, empty: cards.filter((card) => !card.shown.length).length, nodes: listed.filter(({ kind }) => kind === 'Node').length }));
 
-    waiting.show(!models.length, reading);
+    waiting.show(!models.length && !(route.q && listed.length), reading);
     showMessage(waiting.text, reading ? 'reading' : `${route.q} ${route.ns}`, () => (reading ? [] : nothingMatches(ctx)));
 
     const isOpen = Boolean(systemOpen || route.ns || route.q), visible = models.filter((model) => !model.system || isOpen), wanted = new Set(visible.map((model) => model.ns));
     for (const [ns, group] of groups) if (!wanted.has(ns)) dropGroup(ns, group);
     visible.forEach((model) => updateGroup(model, options));
     for (const [place, isHere] of [[shelves, (model) => !model.system], [systemShelves, (model) => model.system]]) putInOrder(place, visible.filter(isHere).map((model) => groups.get(model.ns).root));
-    updateLines(models, isOpen, lost.length);
+    updateLines(models, isOpen, sick.length, options);
 
     boxes.stage.change(changes);
     boxes.show();
@@ -468,44 +529,62 @@ export function mount(root, ctx) {
     }
     select();
     ring.check(guide.current());
-    if (menuOf && (!menuOf.root.isConnected || menuOf.root.hasAttribute('data-leaving'))) ctx.menu.close(); // it went to the list, or away
+    if (menuOf && (!menuOf.root.isConnected || menuOf.root.hasAttribute('data-leaving'))) ctx.menu.close(); // it went to the list or to its shelf, or away
     fresh = !kinds.pod.syncs;
   }
 
-  // ---- the gull points, and the menu of a shelf ----
+  // ---- the gull points, and the clicks on rows and cards ----
 
   // The row of the problem and its box. A box that is only nearly full stands on a shelf, or behind its "+25".
   function placeOf({ id, card = id, pod }) {
     const row = help.rows.get(card), place = allPlaces().find(({ root: { dataset }, model }) => model.id === card && !('leaving' in dataset));
-    return row ? [row.button, row.slot] : place ? [place.root, place.row.boxes.get(pod)?.slot].filter(Boolean) : [];
+    return row ? [row.root, row.slot] : place ? [place.root, place.row.boxes.get(pod)?.slot].filter(Boolean) : [];
   }
   function pointTo(entry) {
-    if (!entry) return ring.clear();
-    if (!placeOf(entry).length) { // behind "Show all", or on a closed shelf of the system
+    if (!entry || entry.way) return ring.clear();
+    if (!placeOf(entry).length && !route.q) { // behind "Show more", or on a closed shelf of the system
       if (entry.card && !troubled.has(entry.card)) systemOpen = true; else all = true;
       update(false);
     }
     return ring.show(entry.id, placeOf(entry));
   }
 
-  function openMenu(place) {
-    const { id, uid, name } = place.model.workload, sel = selOf(place.model);
-    const read = () => { const now = store.workloads.get(id); return now?.uid === uid ? now : null; };
-    ctx.menu.open({ anchor: place.actions, title: name, items: () => shelfItems(ctx, sel, read), onClose: () => { menuOf = null; } });
-    if (ctx.menu.isOpen()) menuOf = place; // a second click closes it
+  // The row or the card of an element.
+  const thingOf = (target) => {
+    const root = target.closest('.overview-item, .overview-place');
+    return root && ([...help.rows.values()].find((row) => row.root === root) || allPlaces().find((place) => place.root === root));
+  };
+  function openMenu(thing) {
+    const { model: { name, kind }, menuSel } = thing;
+    ctx.menu.open({ anchor: thing.actions, title: [el('strong', null, name), el('span', { class: 'muted' }, ` ${kind}`)], items: objectItems(ctx, menuSel), onClose: () => { menuOf = null; } });
+    if (ctx.menu.isOpen()) menuOf = thing; // a second click closes it
+  }
+  // One listener for all rows and cards. The boxes have their own in boxes.js.
+  function onClick({ target, detail }) {
+    const button = target.closest('.overview-actions, .overview-row, .overview-open'), thing = button && thingOf(button);
+    if (!thing?.sel) return;
+    if (button !== thing.actions) nav.go({ sel: thing.sel });
+    else if (detail < 2) openMenu(thing);
+  }
+  // The right button, the menu key, a long press, and "m" of help.js.
+  function onMenu(event) {
+    const thing = !event.defaultPrevented && thingOf(event.target); // a box was first
+    if (!thing?.menuSel || event.target.closest('a')) return;
+    event.preventDefault();
+    if (thing !== menuOf) openMenu(thing);
   }
 
   const allPlaces = () => [...groups.values()].flatMap((group) => [...group.places.values()]);
 
   function select() {
     guide.select(route.sel, isOld(store.status));
-    boxes.select(allPlaces().map((place) => place.row));
+    boxes.select([...allPlaces().map((place) => place.row), ...[...help.rows.values()].map((row) => row.own)]);
     for (const { open, model } of allPlaces()) mark(open, isSame(route.sel, selOf(model)));
     for (const { button, entry } of help.rows.values()) mark(button, isSame(route.sel, entry.sel));
   }
 
   const offStore = store.on((changed) => {
-    if (['pod', 'workload', 'node', 'usage', 'status'].some((kind) => changed.has(kind))) update(isNews());
+    if (['pod', 'workload', 'service', 'ingress', 'node', 'usage', 'status'].some((kind) => changed.has(kind))) update(isNews());
   });
   const offNav = nav.on((next) => {
     const other = isOtherPick(next, route);
@@ -513,6 +592,8 @@ export function mount(root, ctx) {
     if (other) { fresh = true; all = false; update(false); } else select();
   });
   page.addEventListener('click', ring.clear, true); // before the gull makes a new one
+  page.addEventListener('click', onClick);
+  page.addEventListener('contextmenu', onMenu);
   isNews();
   update(false);
   return {

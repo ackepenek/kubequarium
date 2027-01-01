@@ -1,0 +1,46 @@
+/* The finder (Ctrl+K), and the links of an empty view. Class names start with "finder-". */
+#finder { width: 680px; margin-top: 10vh; overflow: hidden; }
+#finder, #finder[open] { translate: none; } /* else the menu of a row would stand in the dialog and not in the window */
+.finder-box { display: flex; flex-direction: column; max-height: min(640px, 80dvh); }
+.finder-top { display: flex; flex: none; align-items: center; gap: 12px; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--line); }
+.finder-top > .icon { color: var(--muted); }
+.finder-input { flex: 1; min-width: 0; min-height: 40px; padding: 0; border: 0; background: none; font-size: 16px; }
+.finder-input:focus-visible { outline: none; } /* the only field, and it always has the focus */
+.finder-input::placeholder { color: var(--muted); opacity: 1; }
+
+.finder-list { flex: 1; min-height: 0; padding: 8px; overflow: auto; scroll-padding: 8px; }
+.finder-head { padding: 8px 12px 4px; font-weight: 600; }
+.finder-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) minmax(0, 168px) 92px; align-items: center; gap: 0 12px; min-height: 48px; padding: 4px 8px 4px 12px; border-radius: 8px; cursor: pointer; }
+.finder-row[aria-selected=true] { background: var(--accent-soft); }
+.finder-row[aria-disabled=true] { cursor: default; }
+.finder-sign { display: grid; place-items: center; color: var(--muted); }
+.finder-text { display: grid; min-width: 0; }
+.finder-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.finder-verb { color: var(--accent); }
+.finder-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finder-row[aria-selected=true] .muted { color: var(--ink); }
+.finder-state { overflow-wrap: anywhere; }
+.finder-action .finder-state { grid-column: 3 / -1; }
+.button.finder-actions { min-height: 32px; gap: 4px; padding: 0 8px 0 12px; border-color: var(--line); color: var(--accent); }
+.finder-row[aria-selected=true] .finder-actions { border-color: var(--line-strong); }
+
+.finder-none { display: grid; gap: 4px; padding: 40px 20px; text-align: center; overflow-wrap: anywhere; }
+.finder-foot { display: flex; flex: none; justify-content: space-between; gap: 16px; min-height: 40px; align-items: center; padding: 8px 20px; border-top: 1px solid var(--line); }
+.finder-keys { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; }
+.finder-foot kbd { padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 4px; font: 400 11px/16px var(--mono); }
+
+.finder-elsewhere a { font-weight: 600; }
+
+@media (max-width: 799px) {
+  /* A sheet at the top, so that the keyboard of the phone does not cover it */
+  #finder { width: calc(100vw - 16px); max-width: none; margin-top: 8px; }
+  .finder-box { max-height: calc(100dvh - 16px); }
+  .finder-top { padding: 6px 4px 6px 16px; }
+  .finder-row { grid-template-columns: 32px minmax(0, 1fr) 44px; min-height: 56px; }
+  .finder-state, .finder-action .finder-state { grid-column: 2; grid-row: 2; font-size: 12px; line-height: 16px; }
+  .finder-sign, .button.finder-actions { grid-row: 1 / span 2; }
+  .finder-state:empty { display: none; }
+  .button.finder-actions { grid-column: 3; width: 44px; min-height: 44px; padding: 0; }
+  .finder-actions span, .finder-keys { display: none; }
+  .finder-foot:has(.finder-count:empty) { display: none; }
+}

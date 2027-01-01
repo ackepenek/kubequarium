@@ -99,6 +99,13 @@ export function createLiveSource(context, {
     history: ({ kind, ns: objectNs, name }) => ask(address('history', { kind, ns: objectNs, name }), {},
       (body) => (Array.isArray(body?.revisions) ? { ok: true, history: body } : null)),
 
+    // values: also what can be a password. The program asks for the key then.
+    object: ({ kind, ns: objectNs, name }, values = false) => ask(address('object', { kind, ...(objectNs && { ns: objectNs }), name, ...(values && { values: 1 }) }),
+      values ? { headers: { 'X-Kubequarium-Key': key() } } : {}, (body) => (typeof body?.yaml === 'string' ? { ok: true, object: body } : null)),
+
+    configMaps: ({ ns: only = '' } = {}) => ask(address('configmaps', only ? { ns: only } : {}), {},
+      (body) => (Array.isArray(body?.items) ? { ok: true, list: body } : null)),
+
     // A change that is already on its way still gets its answer.
     close() { [...stops].forEach((stop) => stop()); },
   };

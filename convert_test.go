@@ -10,6 +10,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -223,4 +224,47 @@ func TestToServiceAndNode(t *testing.T) {
 		Status: corev1.NodeStatus{NodeInfo: corev1.NodeSystemInfo{KubeletVersion: "v1.34.0"}, Conditions: []corev1.NodeCondition{{Type: "Ready", Status: "True"}},
 			Capacity: corev1.ResourceList{"cpu": resource.MustParse("8"), "memory": resource.MustParse("32Gi"), "pods": resource.MustParse("110")}},
 	}), apiNode{ID: "n1", Name: "n1", Ready: true, Unschedulable: true, Version: "v1.34.0", CPU: 8, MemoryMi: 32768, MaxPods: 110, Conditions: []apiCondition{{Type: "Ready", Status: "True"}}})
+}
+
+func TestIngress(t *testing.T) {
+	class, prefix := "nginx", networkingv1.PathTypePrefix
+	service := func(name, port string, number int32) networkingv1.IngressBackend {
+		return networkingv1.IngressBackend{Service: &networkingv1.IngressServiceBackend{Name: name, Port: networkingv1.ServiceBackendPort{Name: port, Number: number}}}
+	}
+	standard := service("web", "", 80)
+	paths := networkingv1.IngressRuleValue{HTTP: &networkingv1.HTTPIngressRuleValue{Paths: []networkingv1.HTTPIngressPath{
+		{Path: "/", PathType: &prefix, Backend: service("web", "http", 0)},
+		{Path: "/files", Backend: networkingv1.IngressBackend{Resource: &corev1.TypedLocalObjectReference{Kind: "Bucket", Name: "hidden-bucket"}}}}}}
+	i := &networkingv1.Ingress{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "web", Annotations: map[string]string{"auth": "hidden-annotation"}},
+		Spec: networkingv1.IngressSpec{IngressClassName: &class, DefaultBackend: &standard, TLS: []networkingv1.IngressTLS{{Hosts: []string{"a.example"}, SecretName: "hidden-secret"}, {}},
+			Rules: []networkingv1.IngressRule{{Host: "a.example", IngressRuleValue: paths}, {Host: "b.example"}}},
+		Status: networkingv1.IngressStatus{LoadBalancer: networkingv1.IngressLoadBalancerStatus{Ingress: []networkingv1.IngressLoadBalancerIngress{{IP: "192.0.2.1"}, {Hostname: "lb.example"}}}},
+	}
+	want := apiIngress{ID: "shop/web", NS: "shop", Name: "web", Class: "nginx", Address: []string{"192.0.2.1", "lb.example"},
+		TLS: []apiIngressTLS{{Hosts: []string{"a.example"}}, {Hosts: []string{}}}, Rules: []apiIngressRule{
+			{Host: "a.example", Path: "/", PathType: "Prefix", Service: "web", Port: "http"},
+			{Host: "a.example", Path: "/files", Resource: true},
+			{Host: "b.example", Service: "web", Port: "80", Fallback: true},
+			{Service: "web", Port: "80", Fallback: true}}}
+	got := toIngress(i)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("\n got %+v\nwant %+v", got, want)
+	}
+	if text, _ := json.Marshal(got); strings.Contains(string(text), "hidden") {
+		t.Errorf("a secret is in %s", text)
+	}
+	i.Spec.DefaultBackend = nil // then b.example goes nowhere
+	if got := toIngress(i).Rules; len(got) != 2 {
+		t.Errorf("without a default backend: %+v", got)
+	}
+	if text, _ := json.Marshal(toIngress(&networkingv1.Ingress{})); strings.Contains(string(text), "[") && !strings.Contains(string(text), `"address":[],"tls":[],"rules":[]`) {
+		t.Errorf("an empty one: %s", text)
+	}
+}
+
+func TestServiceWithPodsThatAreNotReady(t *testing.T) {
+	if !toService(&corev1.Service{Spec: corev1.ServiceSpec{PublishNotReadyAddresses: true}}).NotReadyToo || toService(&corev1.Service{}).NotReadyToo {
+		t.Error("notReadyToo is wrong")
+	}
 }

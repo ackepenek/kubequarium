@@ -8,6 +8,8 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -23,6 +25,8 @@ func newHandler(k *kube, page []byte) (http.Handler, error) {
 	mux.HandleFunc("GET /api/watch", stream(k.watch))
 	mux.HandleFunc("GET /api/log", stream(k.log))
 	mux.HandleFunc("GET /api/history", k.history)
+	mux.HandleFunc("GET /api/object", k.object)
+	mux.HandleFunc("GET /api/configmaps", k.configMaps)
 	mux.HandleFunc("POST /api/action", k.action)
 
 	return localOnly(mux), nil
@@ -56,6 +60,35 @@ func (k *kube) log(ctx context.Context, r *http.Request, send func(any)) {
 		return
 	}
 	sendLog(ctx, client, ns, query.Get("pod"), query.Get("container"), query.Get("previous") == "1", send)
+}
+
+// readQuery gives the fields of an address: each needed one, and perhaps the optional ones, one time each.
+func readQuery(r *http.Request, needed, optional []string) (url.Values, error) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, invalid("the address is not valid")
+	}
+	for _, name := range needed {
+		if len(query[name]) != 1 || query[name][0] == "" {
+			return nil, invalid(name + " is needed, one time")
+		}
+	}
+	for name, values := range query {
+		if !slices.Contains(needed, name) && !slices.Contains(optional, name) {
+			return nil, invalid("there is an unknown field in the address")
+		}
+		if len(values) != 1 {
+			return nil, invalid(name + " can be there one time only")
+		}
+	}
+	return query, nil
+}
+
+func invalid(message string) error { return &apiProblem{Code: "invalid", Message: message} }
+
+func sendProblem(w http.ResponseWriter, err error) {
+	problem := explainWrite(err)
+	sendJSON(w, problemStatus[problem.Code], problem)
 }
 
 func sendJSON(w http.ResponseWriter, status int, value any) {

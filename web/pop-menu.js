@@ -2,7 +2,7 @@
 import { writeLock } from './action-dialog.js';
 import { icon } from './icons.js';
 import { motionState } from './motion.js';
-import { actionsOf } from './panel-views.js';
+import { actionsOf, scopeOf } from './panel-views.js';
 import { patchChildren } from './patch.js';
 import { isOld } from './state.js';
 import { draw, el, toast } from './ui.js';
@@ -11,7 +11,8 @@ const GROW_MS = 140;
 const DOUBLE_CLICK_MS = 300;
 const EDGE = 8, GAP = 6; // px to the window, and to the anchor
 const MOVED = 8; // px that the anchor may move before the menu closes
-const ICONS = { delete: 'trash', scale: 'scale', restart: 'restart', pause: 'pause', resume: 'play' };
+export const ICONS = { delete: 'trash', scale: 'scale', restart: 'restart', pause: 'pause', resume: 'play', cordon: 'lock', uncordon: 'unlock', drain: 'up' };
+export const isDanger = (verb) => verb === 'delete' || verb === 'drain';
 
 // Where the menu stands. It never covers the anchor if there is room below or above. Pure, tested in test/web/pop-menu.test.js
 export function placeOf(anchor, { width, height }, view) {
@@ -43,20 +44,20 @@ export function actionItems(ctx, kind, read) {
   const object = read();
   if (!object) return [];
   const old = isOld(ctx.store.status) ? 'This is old data. Changes are off.' : '', locked = writeLock(ctx) !== 'open';
-  return actionsOf(kind, object).map(({ text, reason, action: { verb } }) => ({
-    id: verb, text, icon: ICONS[verb], reason: old || reason, danger: verb === 'delete', locked,
+  return actionsOf(kind, object, scopeOf(ctx)).map(({ text, hint, reason, action: { verb } }) => ({
+    id: verb, text, hint, icon: ICONS[verb], reason: old || reason, danger: isDanger(verb), locked,
     run() {
-      const now = read(), found = now && actionsOf(kind, now).find(({ action }) => action.verb === verb);
+      const now = read(), found = now && actionsOf(kind, now, scopeOf(ctx)).find(({ action }) => action.verb === verb);
       if (found) ctx.openAction(found.action);
       else toast(now ? `${object.name} changed in the meantime.` : `${object.name} does not exist any more.`, 'warn');
     },
   }));
 }
 
-const itemOf = ({ id, text, icon: sign, reason, danger, locked }) => el('button', {
+const itemOf = ({ id, text, hint, icon: sign, reason, danger, locked }) => el('button', {
   class: `pop-menu-item${danger ? ' pop-menu-danger' : ''}`, type: 'button', role: 'menuitem', tabindex: '-1', 'data-key': id, 'aria-disabled': reason ? 'true' : null,
 }, el('span', { class: 'pop-menu-icon' }, sign && draw(icon(sign))),
-el('span', { class: 'pop-menu-text' }, text, locked && el('span', { class: 'for-readers' }, ', read-only here'), reason && el('span', { class: 'pop-menu-reason small muted' }, reason)),
+el('span', { class: 'pop-menu-text' }, text, locked && el('span', { class: 'for-readers' }, ', read-only here'), (reason || hint) && el('span', { class: 'pop-menu-reason small muted' }, reason || hint)),
 locked && el('span', { class: 'pop-menu-lock muted', title: 'Read-only here' }, draw(icon('lock'))));
 
 // open({ anchor, title, items, onClose }): a second call for the same anchor closes the menu.
@@ -100,7 +101,7 @@ export function createMenu(ctx) {
     const box = el('div', { class: 'menu pop-menu', onmousedown: (event) => event.preventDefault(), oncontextmenu: (event) => event.preventDefault() }, head, body); // the focus stays on its item
     now = { anchor, title, items, onClose, head, body, box, openedAt: performance.now() };
     if (!fill()) { now = null; return; }
-    document.body.append(box);
+    (anchor.closest('dialog') || document.body).append(box); // an open dialog stands above the page
     const { left, top, bottom, room, from } = placeOf(anchor.getBoundingClientRect(), { width: box.offsetWidth, height: box.offsetHeight }, { width: innerWidth, height: innerHeight });
     Object.assign(now, { left, spot: spotOf(anchor) });
     Object.assign(box.style, { left: `${left}px`, ...(bottom === null ? { top: `${top}px` } : { bottom: `${bottom}px` }), maxHeight: `${room}px`, transformOrigin: `${from}px ${bottom === null ? '0' : '100%'}` });

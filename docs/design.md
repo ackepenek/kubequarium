@@ -957,7 +957,7 @@ ui.js: el(tag, props, ...children), draw(svgText) -> Element, longName(name) -> 
 | Mount point in `web/index.html` | Module | Owner |
 |---|---|---|
 | `#picker` | `web/picker.js` | B |
-| `#topbar`. Under 800 px also `#menu-start` (namespace) and `#menu-end` (motion, theme, help) | `web/topbar.js` | B |
+| `#topbar`. Under 800 px it has two rows, the second with namespace, motion, theme and help | `web/topbar.js` | B |
 | `#notice`: bars of 4.10, the question of flow F, and the bar with the buttons of `source.tools`. `data-full` on it hides `#view`, for a full view | `web/notice.js` | B |
 | `#view` when overview | `web/overview.js` | C |
 | `#view` when nodes | `web/nodes.js` | C |

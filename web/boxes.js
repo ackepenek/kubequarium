@@ -1,9 +1,9 @@
 // The pod boxes that ships and shelves share: which ones stand where, their changes, tooltip, menu, click and keys.
-import { HISTORY_KINDS } from './history.js';
-import { actionItems } from './pop-menu.js';
+import { foundElsewhere } from './finder.js';
+import { objectItems } from './object-menu.js';
 import { crane, wave } from './scene-art.js';
 import { createStage, dangle, glide, motionState, onMotion } from './motion.js';
-import { isProblem, podState, stateText, workloadOf } from './state.js';
+import { isProblem, stateText } from './state.js';
 import { count, draw, el, stateLabel } from './ui.js';
 import { cpuText, fullest, memOfLimit, memText, NEAR, totalOf } from './usage.js';
 
@@ -58,22 +58,7 @@ export function arrange(before, chosen, existing) {
   return [...kept, ...fresh];
 }
 
-// ---- the menu of a box ----
-
-const toPod = ({ ns, name }, tab) => ({ sel: { kind: 'pod', ns, name }, ...(tab && { tab }) });
-
-// read() gives the pod of now, or null if it is gone: then there is no menu.
-export function boxItems(ctx, read) {
-  const { store, nav } = ctx, pod = read();
-  if (!pod) return null;
-  const { kind, ns, name, workload } = workloadOf(pod, store);
-  return [
-    { id: 'details', text: 'Details', icon: 'details', run: () => nav.go(toPod(pod, 'summary')) },
-    { id: 'logs', text: 'Logs', icon: 'logs', run: () => nav.go(toPod(pod, 'logs')) },
-    workload && HISTORY_KINDS.includes(kind) && { id: 'history', text: `History of ${name}`, icon: 'history', run: () => nav.go({ sel: { kind: kind.toLowerCase(), ns, name }, tab: 'history' }) },
-    ...actionItems(ctx, 'Pod', read),
-  ].filter(Boolean);
-}
+const selOf = ({ ns, name }) => ({ kind: 'pod', ns, name });
 
 // ---- the boxes of one view ----
 
@@ -96,6 +81,15 @@ export function createBoxes(root, ctx) {
     const box = { slot, state, size, pod, still: false };
     owners.set(slot, { row, box });
     stage.add(box);
+    return box;
+  }
+
+  // A box that stands alone: the figure of a row in the help list. It has the same tooltip, menu, click and keys.
+  function single(row, pod, state, size, name) {
+    const box = create(row, pod, state, size);
+    row.boxes.set(name, box);
+    box.slot.classList.add(name);
+    box.slot.tabIndex = 0;
     return box;
   }
 
@@ -196,6 +190,9 @@ export function createBoxes(root, ctx) {
 
   // ---- tooltip, menu, click and keys, one listener for all boxes ----
 
+  // Up and Down go from row to row. A row of the help list has one stop, also when its figure has the focus.
+  const STOPS = '.boxes-stop, .boxes-pod[tabindex="0"]:not(.overview-figure)';
+  const stopOf = (target) => target.closest?.('.overview-item')?.querySelector('.boxes-stop') || target.closest?.('.boxes-stop') || boxAt({ target });
   const boxAt = ({ target }) => target.closest?.('.boxes-pod:not([aria-hidden])');
   function showTip(slot) {
     const { pod, near } = owners.get(slot).box, most = fullest(pod, store), total = totalOf(pod, store);
@@ -232,11 +229,10 @@ export function createBoxes(root, ctx) {
 
   function onKey(event) {
     if (event.key === 'Escape') hideTip();
-    const slot = boxAt(event);
-    const stop = slot || event.target.closest?.('.boxes-stop'); // a row above the shelves
+    const slot = boxAt(event), stop = stopOf(event.target);
     if (!stop || event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      const stops = [...root.querySelectorAll('.boxes-stop, .boxes-pod[tabindex="0"]')], next = stops[stops.indexOf(stop) + (event.key === 'ArrowDown' ? 1 : -1)];
+      const stops = [...root.querySelectorAll(STOPS)], next = stops[stops.indexOf(stop) + (event.key === 'ArrowDown' ? 1 : -1)];
       event.preventDefault();
       next?.focus();
       return;
@@ -253,10 +249,9 @@ export function createBoxes(root, ctx) {
   }
   function openMenu(slot) {
     const { pod } = owners.get(slot).box;
-    const read = () => { const now = store.pods.get(pod.id); return now && keyOf(now) === keyOf(pod) ? now : null; }; // a new pod with the same name is another one
-    const title = () => { const now = read() || pod; return [el('strong', null, now.name), ' ', stateLabel(now, store, ctx.now())]; };
+    const title = () => { const now = store.pods.get(pod.id) || pod; return [el('strong', null, now.name), ' ', stateLabel(now, store, ctx.now())]; };
     hideTip();
-    ctx.menu.open({ anchor: slot, title, items: () => boxItems(ctx, read), onClose: () => { menuOf = asked = null; } });
+    ctx.menu.open({ anchor: slot, title, items: objectItems(ctx, selOf(pod)), onClose: () => { menuOf = asked = null; } });
     if (ctx.menu.isOpen()) { menuOf = slot; asked = keyOf(pod); }
   }
   // One click: the menu. The second click of a double click, and Enter (a click without a pointer, its detail is 0): the details.
@@ -267,7 +262,7 @@ export function createBoxes(root, ctx) {
     if (event.detail && !again) return openMenu(slot);
     hideTip();
     ctx.menu.close();
-    nav.go(toPod(owners.get(slot).box.pod));
+    nav.go({ sel: selOf(owners.get(slot).box.pod) });
   }
   // The right button, the menu key, a long press, and "m" of help.js.
   function onMenu(event) {
@@ -290,7 +285,7 @@ export function createBoxes(root, ctx) {
   resized.observe(root);
 
   return {
-    stage, fill,
+    stage, fill, single, describe, remove,
     // Shows all changes since the last call together, so that the limits of 6.4 count for the whole view.
     show() {
       const list = changes;
@@ -360,9 +355,10 @@ export function createWaiting() {
   };
 }
 
-export const nothingMatches = ({ nav }) => {
+export const nothingMatches = (ctx) => {
+  const { nav } = ctx;
   const { q, ns } = nav.get();
   return q
-    ? [el('p', null, `Nothing matches '${q}'.`), el('button', { class: 'button', type: 'button', onclick: () => nav.go({ q: '' }) }, 'Clear search')]
+    ? [el('p', null, `Nothing matches '${q}'.`), foundElsewhere(ctx, ctx.nav.get().view, q), el('button', { class: 'button', type: 'button', onclick: () => nav.go({ q: '' }) }, 'Clear search')]
     : [el('p', null, ns ? `No pods in ${ns}.` : 'No pods in this cluster.')];
 };

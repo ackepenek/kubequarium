@@ -24,7 +24,7 @@ const passed = await inChrome(async ({ send, run, until, size, shot, check }) =>
   check('one wheel, and no border in the bar', await run('[...document.querySelectorAll(".wheel")].filter((w) => w.checkVisibility()).length === 1 && [...document.querySelectorAll("#topbar :is(button, input)")].every((b) => ["rgba(0, 0, 0, 0)"].includes(getComputedStyle(b).borderTopColor) || getComputedStyle(b).borderTopWidth === "0px")'));
   check('each button of the bar has a name and a title', await run('[...document.querySelectorAll("#topbar button.icon-only")].every((b) => b.ariaLabel && b.title)'));
   check('the page has its own icon', await run('document.querySelector("link[rel=icon]").href.startsWith("data:image/svg+xml,")'));
-  for (const [i, name] of ['overview', 'workloads', 'pods', 'services', 'nodes', 'events'].entries()) {
+  for (const [i, name] of ['overview', 'map', 'workloads', 'pods', 'services', 'configmaps', 'nodes', 'events'].entries()) {
     await run(`document.querySelectorAll('#menu-items a')[${i}].click()`);
     await is(`view ${name}`, `${view} === '${name}' && document.getElementById('view').innerText.length`);
   }

@@ -16,6 +16,15 @@
 .st-cloud { fill: var(--pick); stroke: var(--line-strong); stroke-width: 1.6; opacity: .88; }
 .st-pale { opacity: .55; }
 .st-near { --full: .9; }
+.st-wheel { fill: none; stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; }
+.st-cross { fill: none; stroke: var(--bad-t); stroke-width: 4; stroke-linecap: round; }
+.st-fill { fill: var(--bad); }
+.st-almost .st-fill { fill: var(--warn); }
+.st-dot { fill: var(--muted); }
+.st-drop { fill: var(--accent); }
+.st-body { fill: var(--ink); }
+.st-stop { fill: var(--bad); stroke: var(--edge); stroke-width: 2; }
+.st-bar { fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; }
 
 .gull { display: block; flex: none; overflow: visible; }
 .gull :is(.gull-body, .gull-tail, .gull-wing) { stroke: var(--edge); stroke-width: 2.4; stroke-linejoin: round; }
@@ -27,71 +36,137 @@
 .gull-cap { fill: var(--accent); stroke: var(--edge); stroke-width: 2.2; }
 .gull-brim { fill: none; stroke: var(--edge); stroke-width: 3.4; stroke-linecap: round; }
 
-/* Without motion each scene is a still picture that says the same. */
-.st-walk, .st-pull, .st-swell { opacity: 0; }
-.st-again { opacity: 1; }
-.st-page { opacity: 0; }
-.st-eat.st-n1 { transform: translate(0, 0); } .st-eat.st-n2 { transform: translate(26px, 0); } .st-eat.st-n3 { transform: translate(52px, 0); }
-.st-return.st-n1, .st-serve.st-n1 { transform: translateX(40px); } .st-return.st-n2, .st-serve.st-n2 { transform: translateX(88px); } .st-return.st-n3 { transform: translateX(136px); } .st-serve.st-n3 { transform: translateX(240px); }
+/* Three acts of 3 seconds on one clock. Without motion the second act stands still: there the trouble is seen. */
+.st-a1, .st-a3 { opacity: 0; }
+.st-eat, .st-boom, .st-puff { opacity: 0; }
+.st-serve.st-n1 { transform: translateX(40px); } .st-serve.st-n2 { transform: translateX(88px); } .st-serve.st-n3 { transform: translateX(240px); }
 .story-scene [class^=st-], .gull [class^=st-] { transform-box: fill-box; transform-origin: 50% 100%; }
+.story-scene :is(.st-bang, .st-boom, .st-pop, .st-again, .st-sun, .st-sign, .st-dot) { transform-origin: 50% 50%; }
+.story-scene .st-sinks { transform: translateY(8px); }
+.story-scene .st-almost { transform: scaleY(.9); }
 
 /* One scene moves at a time: the scripts give it the class "plays". Old data stands still. */
-[data-motion=on] .plays .st-walk { animation: st-walk 6s linear infinite; }
-[data-motion=on] .plays .st-fall { animation: st-fall 6s linear infinite; }
-[data-motion=on] .plays .st-pull { animation: st-pull 6s ease-in-out infinite; }
-[data-motion=on] .plays .st-again { transform-origin: 50% 50%; animation: st-again 6s ease-in-out infinite; }
-[data-motion=on] .plays .st-eat { animation: st-eat 5s ease-in infinite; }
-[data-motion=on] .plays .st-swell { animation: st-swell 5s linear infinite; }
-[data-motion=on] .plays .st-burst { animation: st-burst 5s linear infinite; }
-[data-motion=on] .plays .st-search { animation: st-search 5s ease-in-out infinite; }
-[data-motion=on] .plays .st-pop { transform-origin: 50% 50%; animation: st-pop 2.5s ease-in-out infinite; }
-[data-motion=on] .plays .st-look { animation: st-look 4s ease-in-out infinite; }
-[data-motion=on] .plays .st-page { animation: st-page 4s ease-in-out infinite; }
-[data-motion=on] .plays .st-noroom { animation: st-noroom 4s ease-in-out infinite; }
-[data-motion=on] .plays .st-float { animation: st-float 4s ease-in-out infinite; }
-[data-motion=on] .plays .st-dizzy { animation: st-dizzy 2.4s ease-in-out infinite; }
-[data-motion=on] .plays .st-return { animation: st-return 5.4s linear infinite; }
-[data-motion=on] .plays .st-serve { animation: st-serve 5.4s linear infinite; }
-[data-motion=on] .plays .st-trip { animation: st-trip 5s ease-out infinite; }
-[data-motion=on] .plays .st-signal { animation: st-signal 2.4s linear infinite; }
-[data-motion=on] .plays .st-fog { animation: st-fog 6s ease-in-out infinite alternate; }
-[data-motion=on] .plays .st-land { animation: st-land 4s ease-in-out infinite; }
-[data-motion=on] .plays .st-breathe { animation: st-breathe 1.8s ease-in-out infinite; }
-[data-motion=on] .plays .st-sun { transform-origin: 50% 50%; animation: st-sun 16s linear infinite; }
-[data-motion=on] .plays :is(.st-eat, .st-return, .st-serve, .st-signal).st-n2 { animation-delay: .6s; }
-[data-motion=on] .plays :is(.st-eat, .st-return, .st-serve, .st-signal).st-n3 { animation-delay: 1.2s; }
-[data-motion=on] .plays :is(.st-return, .st-serve).st-n2 { animation-delay: -1.8s; }
-[data-motion=on] .plays :is(.st-return, .st-serve).st-n3 { animation-delay: -3.6s; }
+[data-motion=on] .plays .story-scene [class^=st-], [data-motion=on] .plays .story-steps li::before, [data-motion=on] .plays .guide-picture .story-steps li { animation: 9s ease-in-out infinite; }
+[data-motion=on] .plays .story-scene .st-a1 { animation-name: st-a1; animation-timing-function: linear; }
+[data-motion=on] .plays .story-scene .st-a2 { animation-name: st-a2; animation-timing-function: linear; }
+[data-motion=on] .plays .story-scene .st-a3 { animation-name: st-a3; animation-timing-function: linear; }
+[data-motion=on] .plays .story-scene .st-a23 { animation-name: st-a23; animation-timing-function: linear; }
+[data-motion=on] .plays .story-scene .st-land { animation-name: st-land; }
+[data-motion=on] .plays .story-scene .st-letgo { animation-name: st-letgo; }
+[data-motion=on] .plays .story-scene .st-fetch { animation-name: st-fetch; }
+[data-motion=on] .plays .story-scene .st-fetched { animation-name: st-fetched; }
+[data-motion=on] .plays .story-scene .st-shake { animation-name: st-shake; }
+[data-motion=on] .plays .story-scene .st-bang { animation-name: st-bang; }
+[data-motion=on] .plays .story-scene .st-boom { animation-name: st-boom; }
+[data-motion=on] .plays .story-scene .st-puff { animation-name: st-puff; }
+[data-motion=on] .plays .story-scene .st-again { animation-name: st-again; }
+[data-motion=on] .plays .story-scene .st-walkoff { animation-name: st-walkoff; }
+[data-motion=on] .plays .story-scene .st-eat { animation-name: st-eat; }
+[data-motion=on] .plays .story-scene .st-swell { animation-name: st-swell; }
+[data-motion=on] .plays .story-scene .st-full { animation-name: st-full; }
+[data-motion=on] .plays .story-scene .st-almost { animation-name: st-almost; }
+[data-motion=on] .plays .story-scene .st-line { animation-name: st-line; }
+[data-motion=on] .plays .story-scene .st-drop { animation-name: st-drop; }
+[data-motion=on] .plays .story-scene .st-seek { animation-name: st-seek; }
+[data-motion=on] .plays .story-scene .st-sorry { animation-name: st-sorry; }
+[data-motion=on] .plays .story-scene .st-lens { animation-name: st-lens; }
+[data-motion=on] .plays .story-scene .st-read { animation-name: st-read; }
+[data-motion=on] .plays .story-scene .st-tries { animation-name: st-tries; }
+[data-motion=on] .plays .story-scene .st-dot { animation-name: st-dot; }
+[data-motion=on] .plays .story-scene .st-visit { animation-name: st-visit; }
+[data-motion=on] .plays .story-scene .st-bounce { animation-name: st-bounce; }
+[data-motion=on] .plays .story-scene .st-pop { animation-name: st-pop; }
+[data-motion=on] .plays .story-scene .st-work { animation-name: st-work; }
+[data-motion=on] .plays .story-scene .st-spider { animation-name: st-spider; }
+[data-motion=on] .plays .story-scene .st-signal { animation-name: st-signal; }
+[data-motion=on] .plays .story-scene .st-fog { animation-name: st-fog; }
+[data-motion=on] .plays .story-scene .st-sign { animation-name: st-sign; }
+[data-motion=on] .plays .story-scene .st-turned { animation-name: st-turned; }
+[data-motion=on] .plays .story-scene .st-glad { animation-name: st-glad; }
+[data-motion=on] .plays .story-scene .st-sinks { animation-name: st-sinks; }
+[data-motion=on] .plays .story-scene .st-taken { animation-name: st-taken; }
+[data-motion=on] .plays .story-scene .st-float { animation-name: st-float; }
+[data-motion=on] .plays .story-scene .st-dizzy { animation-name: st-dizzy; }
+[data-motion=on] .plays .story-scene .st-serve { animation-name: st-serve; }
+[data-motion=on] .plays .story-scene .st-breathe { animation-name: st-breathe; }
+[data-motion=on] .plays .story-scene .st-sun { animation-name: st-sun; }
+[data-motion=on] .plays .story-scene :is(.st-eat, .st-signal, .st-puff, .st-dot).st-n2 { animation-delay: .4s; }
+[data-motion=on] .plays .story-scene :is(.st-eat, .st-signal, .st-puff, .st-dot).st-n3 { animation-delay: .8s; }
+[data-motion=on] .plays .story-scene .st-breathe { animation-duration: 1.8s; }
+[data-motion=on] .plays .story-scene .st-dizzy { animation-duration: 2.25s; }
+[data-motion=on] .plays .story-scene .st-float { animation-duration: 4.5s; }
+[data-motion=on] .plays .story-scene .st-line { animation-duration: 1.5s; }
+[data-motion=on] .plays .story-scene .st-sun { animation-duration: 16s; animation-timing-function: linear; }
+[data-motion=on] .plays .story-scene .st-serve { animation-duration: 5.4s; animation-timing-function: linear; }
+[data-motion=on] .plays .story-scene .st-serve.st-n2 { animation-delay: -1.8s; }
+[data-motion=on] .plays .story-scene .st-serve.st-n3 { animation-delay: -3.6s; }
 
-@keyframes st-walk {
-  0% { opacity: 1; transform: translate(-150px, 0); } 5% { transform: translate(-120px, -14px) rotate(5deg); } 10% { transform: translate(-90px, 0) scale(1.05, .93); }
-  15% { transform: translate(-65px, -14px) rotate(5deg); } 20% { transform: translate(-40px, 0) scale(1.05, .93); } 25% { transform: translate(-20px, -14px) rotate(5deg); }
-  30%, 37% { opacity: 1; transform: none; } 37.1%, 100% { opacity: 0; }
-}
-@keyframes st-fall {
-  0%, 37% { opacity: 0; transform: none; } 37.1% { opacity: 1; transform: rotate(14deg); } 41% { transform: rotate(-9deg) scale(1.1, .88); } 45%, 64% { transform: none; }
-  82% { opacity: 1; transform: translateY(-150px); } 82.1%, 100% { opacity: 0; transform: translateY(-150px); }
-}
-@keyframes st-pull { 0%, 50% { opacity: 1; transform: translateY(-110px); } 62%, 64% { transform: none; } 82%, 100% { opacity: 1; transform: translateY(-150px); } }
-@keyframes st-again { 0%, 60% { opacity: .35; transform: rotate(0); } 85%, 100% { opacity: 1; transform: rotate(360deg); } }
-@keyframes st-eat { 0% { opacity: 1; transform: none; } 18% { opacity: 1; transform: translate(124px, -6px) scale(.8); } 20%, 100% { opacity: 0; transform: translate(130px, -6px) scale(.2); } }
-@keyframes st-swell { 0% { opacity: 1; transform: none; } 18% { transform: none; } 22%, 30% { transform: scale(1.14); } 34%, 42% { transform: scale(1.3); } 46% { transform: scale(1.5); } 52% { opacity: 1; transform: scale(1.62); } 52.1%, 100% { opacity: 0; } }
-@keyframes st-burst { 0%, 52% { opacity: 0; transform: scale(1.7); } 52.1% { opacity: 1; transform: scale(1.7); } 58% { transform: scale(.85); } 63%, 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-@keyframes st-search { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(38px, -8px); } 50% { transform: translate(74px, 2px); } 75% { transform: translate(30px, 6px); } }
-@keyframes st-pop { 0%, 100% { transform: scale(.9); } 50% { transform: scale(1.15) rotate(8deg); } }
-@keyframes st-look { 0%, 100% { transform: none; } 30%, 60% { transform: translateX(14px) rotate(6deg); } }
-@keyframes st-page { 0%, 20% { opacity: 0; } 40% { opacity: .9; } 55%, 100% { opacity: 0; transform: translateY(-10px); } }
-@keyframes st-noroom { 0%, 100% { transform: none; } 35% { transform: translateY(9px); } 42% { transform: translateY(5px) rotate(4deg); } 50% { transform: translateY(9px) rotate(-4deg); } 70% { transform: translateY(-2px); } }
+@keyframes st-a1 { 0%, 33.300% { opacity: 1; } 33.400%, 99.900% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes st-a2 { 0%, 33.300% { opacity: 0; } 33.400%, 66.600% { opacity: 1; } 66.700%, 100% { opacity: 0; } }
+@keyframes st-a3 { 0%, 66.600% { opacity: 0; } 66.700%, 99.900% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes st-a23 { 0%, 33.300% { opacity: 0; } 33.400%, 99.900% { opacity: 1; } 100% { opacity: 0; } }
+/* the hook brings a box, lets it go, and comes back for it */
+@keyframes st-land { 0% { transform: translateY(-140px); } 13% { transform: none; } 16% { transform: scale(1.05, .93); } 19%, 23% { transform: none; } 26% { transform: translateY(-8px); } 29%, 100% { transform: none; } }
+@keyframes st-letgo { 0%, 16% { transform: none; } 26%, 100% { transform: translateY(-140px); } }
+@keyframes st-fetch { 0%, 66.600% { transform: translateY(-140px); } 77%, 100% { transform: none; } }
+@keyframes st-fetched { 0%, 80% { transform: none; } 97%, 100% { transform: translateY(-160px); } }
+@keyframes st-shake { 0%, 33.300% { transform: rotate(16deg); } 36% { transform: rotate(-11deg) scale(1.08, .9); } 39% { transform: rotate(7deg); } 42% { transform: rotate(-4deg); } 45%, 100% { transform: none; } }
+@keyframes st-bang { 0%, 33.300% { transform: scale(.2); } 36% { opacity: 1; transform: scale(1.7) rotate(12deg); } 42%, 100% { transform: none; } }
+@keyframes st-boom { 0%, 33.300% { opacity: 1; transform: scale(.4); } 37% { opacity: 1; transform: scale(2); } 44%, 100% { opacity: 0; transform: scale(2.3); } }
+@keyframes st-puff { 0%, 36% { opacity: 0; transform: translateY(14px) scale(.4); } 44% { opacity: .9; } 60%, 100% { opacity: 0; transform: translateY(-34px) scale(1.5); } }
+@keyframes st-again { 0%, 68% { transform: rotate(-360deg); } 95%, 100% { transform: rotate(360deg); } }
+@keyframes st-walkoff { 0%, 40% { transform: none; } 45% { transform: translate(37px, -14px) rotate(5deg); } 50% { transform: translateX(75px); } 55% { transform: translate(112px, -14px) rotate(5deg); } 60%, 80% { transform: translateX(150px); } 97%, 100% { transform: translate(150px, -160px); } }
+/* memory */
+@keyframes st-eat { 0% { opacity: 0; transform: translateX(20px); } 3% { opacity: 1; } 15% { opacity: 1; transform: translateX(118px); } 18%, 100% { opacity: 0; transform: translateX(132px) scale(.3); } }
+@keyframes st-swell { 0%, 13% { transform: scale(.86); } 18% { transform: scale(1); } 23% { transform: scale(1.1); } 33%, 100% { transform: scale(1.24); } }
+@keyframes st-full { 0%, 13% { transform: scaleY(.4); } 18% { transform: scaleY(.6); } 23% { transform: scaleY(.8); } 34%, 88% { transform: none; } 97%, 100% { transform: scaleY(.1); } }
+@keyframes st-almost { 0% { transform: scaleY(.55); } 30%, 100% { transform: scaleY(.9); } }
+@keyframes st-line { 50% { opacity: .35; } }
+@keyframes st-drop { 0%, 36% { opacity: 0; transform: none; } 40% { opacity: 1; } 62% { opacity: 1; transform: translateY(40px); } 65%, 70% { opacity: 0; transform: none; } 74% { opacity: 1; } 96% { opacity: 1; transform: translateY(40px); } 100% { opacity: 0; transform: translateY(40px); } }
+/* looking for something */
+@keyframes st-seek { 0% { transform: translate(-184px, -40px); } 12% { transform: translate(-60px, -40px); } 19% { transform: translate(-60px, -24px); } 24% { transform: translate(-30px, -40px); } 33%, 60% { transform: none; } 70% { transform: translateY(-40px); } 90%, 100% { transform: translate(-184px, -40px); } }
+@keyframes st-sorry { 0%, 88% { transform: none; } 91% { transform: rotate(-7deg); } 95% { transform: rotate(7deg); } 100% { transform: none; } }
+@keyframes st-lens { 0% { transform: translate(-4px, -8px); } 9% { transform: translate(14px, -4px); } 17% { transform: translate(-4px, 14px); } 25% { transform: translate(14px, 18px); } 33%, 100% { transform: translate(48px, 8px); } }
+@keyframes st-read { 0%, 5% { transform: none; } 12%, 60% { transform: translateX(10px) rotate(4deg); } 70%, 74% { transform: none; } 78% { transform: rotate(-5deg); } 83% { transform: rotate(5deg); } 88%, 100% { transform: none; } }
+@keyframes st-tries { 0% { transform: translateX(-190px); } 25%, 33% { transform: translateY(-8px); } 38% { transform: translateY(2px) rotate(5deg); } 42% { transform: translateY(-8px); } 47% { transform: translateY(2px) rotate(-5deg); } 52%, 60% { transform: translateY(-6px); } 74%, 97% { transform: translateX(-190px); } 100% { transform: translateX(-190px); } }
+@keyframes st-dot { 0%, 72% { opacity: .15; } 78%, 86% { opacity: 1; } 94%, 100% { opacity: .15; } }
+@keyframes st-visit { 0% { opacity: 0; transform: translateX(-240px); } 5% { opacity: 1; } 32%, 68% { opacity: 1; transform: none; } 95% { opacity: 1; transform: translateX(-240px); } 100% { opacity: 0; transform: translateX(-240px); } }
+@keyframes st-bounce { 0%, 67% { transform: translateX(10px); } 77% { transform: translateX(148px); } 80% { transform: translate(120px, -22px) rotate(-30deg); } 85% { transform: translate(80px, 0) rotate(-14deg); } 97%, 100% { transform: translateX(10px); } }
+@keyframes st-pop { 0%, 33.300% { transform: scale(.3); } 38% { transform: scale(1.35); } 42%, 55% { transform: none; } 59% { transform: scale(1.2) rotate(10deg); } 63%, 100% { transform: none; } }
+/* boxes and ships */
+@keyframes st-work { 0%, 33%, 66%, 100% { transform: none; } 6%, 17%, 28%, 72%, 83%, 94% { transform: scale(1.04, .94); } 11%, 22%, 77%, 88% { transform: translateY(-7px); } }
+@keyframes st-spider { 0%, 68% { transform: translateY(-90px); } 86% { transform: translateY(4px); } 92%, 100% { transform: none; } }
+@keyframes st-signal { 0% { opacity: 0; } 5%, 9% { opacity: 1; } 14% { opacity: 0; } 19%, 23% { opacity: 1; } 28%, 100% { opacity: 0; } }
+@keyframes st-fog { 0%, 33% { transform: translateX(46px); } 60%, 80% { transform: none; } 100% { transform: translateX(-12px); } }
+@keyframes st-sign { 0% { transform: translateY(-110px); } 10% { transform: translateY(3px); } 14%, 100% { transform: none; } }
+@keyframes st-turned { 0%, 33.300% { transform: translateX(-150px); } 44%, 48% { transform: none; } 50% { transform: translateX(-6px) rotate(-6deg); } 54% { transform: none; } 66%, 100% { transform: translate(-60px, -150px); } }
+@keyframes st-glad { 0%, 68% { transform: none; } 74% { transform: translateY(-6px); } 79%, 84% { transform: none; } 90% { transform: translateY(-6px); } 95%, 100% { transform: none; } }
+@keyframes st-sinks { 0%, 30% { transform: none; } 45%, 84% { transform: translateY(8px) rotate(1.500deg); } 97%, 100% { transform: translateY(3px); } }
+@keyframes st-taken { 0%, 80% { transform: none; } 97%, 100% { transform: translateY(-160px); } }
 @keyframes st-float { 0%, 100% { transform: rotate(-1deg); } 50% { transform: translateY(3px) rotate(1.500deg); } }
 @keyframes st-dizzy { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(7deg); } }
-@keyframes st-return { 0% { opacity: 0; transform: translateX(10px); } 8% { opacity: 1; } 50% { transform: translateX(176px); } 56% { transform: translateX(166px) rotate(-14deg); } 92% { opacity: 1; } 100% { opacity: 0; transform: translateX(10px) rotate(-14deg); } }
 @keyframes st-serve { 0% { opacity: 0; transform: translateX(10px); } 6%, 40% { opacity: 1; } 46%, 56% { opacity: 0; } 62%, 94% { opacity: 1; } 100% { opacity: 0; transform: translateX(326px); } }
-@keyframes st-trip { 0%, 12% { transform: translateY(-20px) rotate(20deg); } 24% { transform: rotate(-8deg); } 32%, 100% { transform: none; } }
-@keyframes st-signal { 0%, 100% { opacity: .1; } 40% { opacity: 1; } }
-@keyframes st-fog { from { transform: translateX(-16px); } to { transform: translateX(26px); } }
-@keyframes st-land { 0% { transform: translateY(-120px); } 45% { transform: none; } 60% { transform: rotate(-2deg); } 75%, 90% { transform: none; } 100% { transform: translateY(-120px); } }
 @keyframes st-breathe { 0%, 100% { transform: none; } 50% { transform: scale(1.03, .97); } }
 @keyframes st-sun { to { transform: rotate(360deg); } }
+
+/* The words under a cartoon. All are there, and the step that plays now has the bright field. */
+.story-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 0; padding: 6px; list-style: none; counter-reset: step; }
+.story-steps li { position: relative; padding: 6px 8px; border-radius: 8px; font-size: 13px; line-height: 17px; counter-increment: step; }
+.story-steps li::before { content: ''; position: absolute; inset: 0; border-radius: 8px; background: var(--pick); box-shadow: inset 0 2px var(--accent); opacity: 0; }
+.story-steps span { position: relative; }
+.story-steps span::before { content: counter(step) '. '; font-weight: 700; }
+[data-motion=on] .plays .story-steps li:nth-child(1)::before { animation-name: st-a1; animation-timing-function: linear; }
+[data-motion=on] .plays .story-steps li:nth-child(2)::before { animation-name: st-a2; animation-timing-function: linear; }
+[data-motion=on] .plays .story-steps li:nth-child(3)::before { animation-name: st-a3; animation-timing-function: linear; }
+/* The guide has little room and its own words beside it: one step at a time, and none without motion. */
+.guide-picture .story-steps { display: none; }
+[data-motion=on] .plays .guide-picture .story-steps { display: grid; grid-template-columns: 1fr; padding: 2px 0 0; }
+[data-motion=on] .plays .guide-picture .story-steps li { grid-area: 1 / 1; padding: 0; text-align: center; font-size: 12px; line-height: 16px; }
+.guide-picture .story-steps li::before { display: none; }
+[data-motion=on] .plays .guide-picture .story-steps li:nth-child(1) { animation-name: st-a1; animation-timing-function: linear; }
+[data-motion=on] .plays .guide-picture .story-steps li:nth-child(2) { animation-name: st-a2; animation-timing-function: linear; }
+[data-motion=on] .plays .guide-picture .story-steps li:nth-child(3) { animation-name: st-a3; animation-timing-function: linear; }
+
 @keyframes st-hop { 0%, 60%, 100% { transform: none; } 70% { transform: scale(1.05, .93); } 80% { transform: translateY(-7px); } 90% { transform: scale(1.04, .95); } }
 @keyframes st-wing { 0%, 60%, 100% { transform: none; } 70%, 90% { transform: rotate(-26deg); } 80% { transform: rotate(-8deg); } }
 @keyframes st-call { 0%, 70%, 100% { box-shadow: 0 0 0 0 transparent; } 78% { box-shadow: 0 0 0 0 var(--accent); } 98% { box-shadow: 0 0 0 9px transparent; } }
@@ -100,13 +175,16 @@
 [data-motion=on] :is(.guide.plays .guide-go, .panel-now .button) { animation: st-call 3s ease-out infinite; }
 
 /* THE GUIDE on the overview: the picture on the left, the gull and its words on the right */
-.guide { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); align-items: center; gap: 28px; margin: 4px 0 16px; padding: 12px 24px 12px 16px; border-radius: 16px; background: var(--bg); }
-.guide-says { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 0 14px; }
+.guide { position: relative; display: grid; grid-template-columns: 190px minmax(0, 1fr); align-items: center; gap: 12px; margin: 0 0 12px; padding: 8px 12px; border-radius: 16px; background: var(--sky); }
+.guide-says { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 0 10px; }
 .guide-gull { display: block; border-radius: 16px; }
 .guide-gull:hover { background: var(--pick); }
-.guide-words { display: grid; gap: 6px; padding: 14px 18px 16px; border-radius: 16px 16px 16px 4px; background: var(--surface); border: 1px solid var(--line); }
+.guide-words { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 20px; min-height: 84px; padding: 8px 14px 8px 16px; border-radius: 16px 16px 16px 4px; background: var(--surface); border: 1px solid var(--line); }
 .guide-words h2 { font: 700 18px/24px var(--heading); overflow-wrap: anywhere; }
-.guide-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.guide-buttons { display: grid; grid-template-columns: auto auto; align-items: center; gap: 2px 4px; }
+.guide-go { grid-column: 1 / -1; }
+.guide-next { min-height: 30px; color: var(--accent); }
+.guide-place { padding-right: 8px; text-align: right; }
 
 /* THE STEPS in the panel */
 .panel-story { margin: 0 0 4px; border-radius: 12px; background: var(--bg); overflow: hidden; }
@@ -122,15 +200,20 @@
 .panel-steps .button { margin-top: 8px; justify-self: start; }
 .panel-steps strong { display: block; }
 
-@media (max-width: 799px) {
-  .guide { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 12px 12px; }
-  .guide .story-scene { max-width: 300px; margin: 0 auto; }
+@container overview (max-width: 860px) {
+  .guide { grid-template-columns: 116px minmax(0, 1fr); gap: 8px; }
+  .guide-words { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .guide-buttons { display: flex; flex-wrap: wrap; }
+  .guide-next { min-height: var(--control); padding: 0 8px; }
 }
-@container overview (max-width: 780px) {
-  .guide { grid-template-columns: minmax(0, 260px) minmax(0, 1fr); gap: 16px; }
-}
-@container overview (max-width: 560px) {
-  .guide { grid-template-columns: minmax(0, 1fr); }
+/* Narrow: the cartoon and the gull side by side, and the words under them. */
+@container overview (max-width: 600px) {
+  .guide { grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; }
+  .guide-says { display: contents; }
+  .guide-gull { order: -1; align-self: end; }
+  .guide-picture { width: min(170px, 40cqw); }
+  .guide-words { grid-column: 1 / -1; gap: 10px; min-height: 0; border-radius: 4px 16px 16px; }
+  .guide-place { position: absolute; top: 12px; right: 14px; padding: 0; }
 }
 .panel-again { margin-top: 2px; color: var(--accent); font-size: 12px; }
 .panel-expert { margin-top: 12px; padding-left: 18px; list-style: disc; }

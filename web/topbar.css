@@ -1,17 +1,29 @@
 /* Package B: topbar.js, picker.js and notice.js. Class names start with "topbar-", "picker-" and "notice-". */
 
-/* TOP BAR. No control has a border: the words are enough. */
+/* TOP BAR. No control has a border: the words are enough. The two rows are one until 800 px. */
+.topbar-row { display: contents; }
 .topbar-brand { display: flex; align-items: center; gap: 10px; flex: none; width: 188px; }
 .topbar-name { font: 700 18px/24px var(--heading); }
-.topbar-choice { min-width: 0; gap: 6px; padding: 0 10px; font-weight: 400; }
+.topbar-choice { justify-content: flex-start; min-width: 0; gap: 6px; padding: 0 10px; font-weight: 400; }
 .topbar-choice > :first-child { display: flex; min-width: 0; overflow: hidden; }
 .topbar-choice .icon { color: var(--muted); }
-#topbar .button:hover:not(:disabled), #menu-end .button:hover, #menu-start .button:hover, .topbar-choice[aria-expanded=true], .topbar-lock[aria-expanded=true] { background: var(--pick); color: var(--ink); }
+.topbar-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#topbar .button:hover:not(:disabled), .topbar-choice[aria-expanded=true], .topbar-lock[aria-expanded=true] { background: var(--pick); color: var(--ink); }
 .topbar-slash { flex: none; }
-/* The search gives its room first, then the long names */
+/* The filter grows only into free room, so that a name keeps its letters as long as possible */
 .topbar-cluster { flex: 0 1 auto; max-width: 300px; }
-.topbar-namespace { flex: 0 1 auto; max-width: 240px; }
-.topbar-search { position: relative; flex: 0 20 280px; min-width: 120px; margin-right: 8px; }
+.topbar-chosen { display: flex; flex: 0 1 auto; min-width: 0; max-width: 270px; border-radius: 8px; }
+/* A chosen namespace hides the rest of the cluster, so it is easy to see and to leave */
+#topbar[data-namespace] .topbar-chosen { background: var(--accent-soft); }
+[data-namespace] .topbar-slash { margin-right: 4px; }
+[data-namespace] .topbar-namespace { font-weight: 600; }
+.topbar-all { flex: none; width: 32px; }
+.topbar-finder { flex: none; margin-right: 4px; padding: 0 10px; font-weight: 400; white-space: nowrap; }
+.topbar-finder .icon { color: var(--muted); }
+.topbar-finder kbd { margin-left: 12px; font-family: var(--mono); }
+#topbar .topbar-finder { background: var(--pick); }
+#topbar .topbar-finder:hover { background: var(--accent-soft); }
+.topbar-search { position: relative; flex: 1000 1 130px; min-width: 110px; max-width: 220px; margin-right: 8px; }
 .topbar-search > .icon { position: absolute; left: 11px; top: calc(50% - 8px); color: var(--muted); pointer-events: none; }
 .topbar-input { width: 100%; padding: 0 32px 0 34px; border-color: transparent; background: var(--pick); }
 .topbar-input::placeholder, .picker-filter::placeholder, .notice-form .input::placeholder { color: var(--muted); opacity: 1; }
@@ -19,15 +31,12 @@
 .topbar-search:has(.topbar-found:not([hidden])) .topbar-input { padding-right: 86px; }
 .topbar-hint { padding: 0 2px; font-family: var(--mono); line-height: 15px; }
 .topbar-space { flex: 1 1 0; }
-/* "Live, read-only" is quiet. Everything that is not live, and "Changes allowed", is not. */
+/* "Live" and "Read-only" are quiet. Everything that is not live, and "Changes allowed", is not. */
 .topbar-link { flex: none; margin-left: 12px; white-space: nowrap; color: var(--muted); font-size: 12px; line-height: 16px; }
-.topbar-link::after { content: ','; }
 .topbar-link[data-link=off] { color: var(--bad-t); font-weight: 600; }
 .topbar-link[data-link=partly] { color: var(--warn-t); font-weight: 600; }
-.topbar-lock { flex: none; padding: 0 6px 0 4px; color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
-.topbar-lock:not([data-open]) .icon { display: none; }
-.topbar-lock:not([data-open]) span { text-transform: lowercase; }
-.topbar-lock[data-open], #topbar .topbar-lock[data-open]:hover { margin-left: 4px; padding: 0 10px; background: var(--warn-soft); color: var(--warn-t); font-weight: 600; }
+.topbar-lock { flex: none; gap: 6px; margin-left: 4px; padding: 0 8px; color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
+.topbar-lock[data-open], #topbar .topbar-lock[data-open]:hover { padding: 0 10px; background: var(--warn-soft); color: var(--warn-t); font-weight: 600; }
 .topbar-motion, .topbar-theme, .topbar-help, .topbar-search-button { flex: none; color: var(--muted); }
 .topbar-motion[aria-disabled=true] { opacity: .55; cursor: default; }
 [data-theme=light] .topbar-theme .icon:first-child, [data-theme=dark] .topbar-theme .icon:last-child { display: none; }
@@ -45,32 +54,32 @@
 @media (max-width: 1099px) {
   .topbar-brand { width: auto; margin-right: 4px; }
   .topbar-cluster { max-width: 200px; }
-  .topbar-namespace { max-width: 170px; }
+  .topbar-chosen { max-width: 200px; }
+  .topbar-name, .topbar-long, .topbar-finder kbd { display: none; }
 }
-@media (max-width: 999px) {
-  .topbar-name { display: none; }
+@media (max-width: 959px) {
+  .topbar-finder, .topbar-lock, #topbar .topbar-lock[data-open] { width: var(--control); padding: 0; }
+  .topbar-finder span, .topbar-lock span { display: none; }
 }
 @media (max-width: 799px) {
-  #topbar { gap: 4px; padding: 0 8px 0 12px; }
+  #topbar { display: grid; grid-template-rows: 56px 44px; gap: 0; padding: 0; }
+  .topbar-row { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 8px 0 12px; }
+  .topbar-second { padding: 0 8px 4px; }
+  .topbar-second > .topbar-chosen { margin-right: auto; max-width: none; background: var(--pick); }
+  .topbar-second .button { min-height: 40px; }
+  .topbar-finder { margin: 0; }
   .topbar-link, .topbar-slash { display: none; }
   .topbar-link[data-link=off], .topbar-link[data-link=partly] { display: block; margin-left: 0; }
-  .topbar-link::after { content: none; }
-  .topbar-lock { width: 44px; padding: 0; }
-  .topbar-lock:not([data-open]) .icon { display: block; }
-  .topbar-lock span { display: none; }
+  .topbar-lock { margin: 0; }
   .topbar-cluster { flex: 0 1 auto; max-width: none; }
   .topbar-search { display: none; }
   .topbar-search-button { display: inline-flex; }
   .topbar-search-button[data-active] { background: var(--accent-soft); color: var(--accent); }
-  #topbar[data-search] > :not(.topbar-search, .topbar-brand) { display: none; }
-  #topbar[data-search] .topbar-search { display: flex; flex: 1; gap: 4px; margin-right: 0; }
+  #topbar[data-search] > :first-child > :not(.topbar-search, .topbar-brand) { display: none; }
+  #topbar[data-search] .topbar-search { display: flex; flex: 1; gap: 4px; max-width: none; margin-right: 0; }
   .topbar-end-search { display: inline-flex; flex: none; }
   .topbar-hint { display: none; }
   .topbar-found { right: 58px; }
-  #menu-start, #menu-end { flex: none; align-items: center; }
-  .topbar-namespace, #menu-end .button { min-height: 40px; }
-  .topbar-namespace { max-width: 200px; background: var(--pick); }
-  #menu-end .button { width: 44px; }
 }
 
 /* PICKER, and its lists in the menus */

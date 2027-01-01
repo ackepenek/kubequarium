@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -293,6 +295,7 @@ func toService(s *corev1.Service) apiService {
 	v := apiService{
 		ID: s.Namespace + "/" + s.Name, NS: s.Namespace, Name: s.Name, Created: moment(s.CreationTimestamp), Type: string(s.Spec.Type),
 		ClusterIP: s.Spec.ClusterIP, External: append([]string{}, s.Spec.ExternalIPs...), Selector: filled(s.Spec.Selector), Ports: []apiPort{},
+		NotReadyToo: s.Spec.PublishNotReadyAddresses,
 	}
 	for _, in := range s.Status.LoadBalancer.Ingress {
 		v.External = append(v.External, cmp.Or(in.IP, in.Hostname))
@@ -304,6 +307,60 @@ func toService(s *corev1.Service) apiService {
 		v.Ports = append(v.Ports, apiPort{Name: p.Name, Port: p.Port, Target: p.TargetPort.String(), NodePort: p.NodePort, Protocol: string(p.Protocol)})
 	}
 	return v
+}
+
+// toIngress leaves out the annotations and the names of the Secrets.
+func toIngress(i *networkingv1.Ingress) apiIngress {
+	v := apiIngress{
+		ID: i.Namespace + "/" + i.Name, NS: i.Namespace, Name: i.Name, Created: moment(i.CreationTimestamp),
+		Address: []string{}, TLS: []apiIngressTLS{}, Rules: []apiIngressRule{},
+	}
+	if i.Spec.IngressClassName != nil {
+		v.Class = *i.Spec.IngressClassName
+	}
+	for _, in := range i.Status.LoadBalancer.Ingress {
+		v.Address = append(v.Address, cmp.Or(in.IP, in.Hostname))
+	}
+	for _, t := range i.Spec.TLS {
+		v.TLS = append(v.TLS, apiIngressTLS{Hosts: append([]string{}, t.Hosts...)})
+	}
+	for _, rule := range i.Spec.Rules {
+		if rule.HTTP == nil { // everything for this host goes to the default backend
+			v.Rules = append(v.Rules, toFallback(rule.Host, i.Spec.DefaultBackend)...)
+			continue
+		}
+		for _, p := range rule.HTTP.Paths {
+			entry := toRule(rule.Host, p.Backend)
+			entry.Path = p.Path
+			if p.PathType != nil {
+				entry.PathType = string(*p.PathType)
+			}
+			v.Rules = append(v.Rules, entry)
+		}
+	}
+	v.Rules = append(v.Rules, toFallback("", i.Spec.DefaultBackend)...)
+	return v
+}
+
+// toFallback is empty if there is no default backend.
+func toFallback(host string, backend *networkingv1.IngressBackend) []apiIngressRule {
+	if backend == nil {
+		return nil
+	}
+	entry := toRule(host, *backend)
+	entry.Fallback = true
+	return []apiIngressRule{entry}
+}
+
+func toRule(host string, backend networkingv1.IngressBackend) apiIngressRule {
+	entry := apiIngressRule{Host: host, Resource: backend.Service == nil}
+	if s := backend.Service; s != nil {
+		entry.Service, entry.Port = s.Name, s.Port.Name
+		if s.Port.Number != 0 {
+			entry.Port = strconv.Itoa(int(s.Port.Number))
+		}
+	}
+	return entry
 }
 
 func toNode(n *corev1.Node) apiNode {

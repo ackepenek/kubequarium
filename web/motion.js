@@ -63,10 +63,10 @@ export const GREET = { ...ARRIVE, ready: 'hop', leaving: null };
 
 const system = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const listeners = new Set();
-let on = true;
+let on = true, less = Boolean(system?.matches); // kept: if somebody reads system.matches just before the change event, Chrome may not send it
 
 // 'system': the user asked the system for less motion. That wins over the switch.
-export const motionState = () => (system?.matches ? 'system' : on ? 'on' : 'off');
+export const motionState = () => (less ? 'system' : on ? 'on' : 'off');
 
 function changed() {
   const state = motionState();
@@ -74,7 +74,7 @@ function changed() {
   if (state !== 'on' || document.hidden) document.getAnimations().forEach((animation) => animation.cancel());
   listeners.forEach((fn) => fn(state));
 }
-system?.addEventListener('change', changed);
+system?.addEventListener('change', () => { less = system.matches; changed(); });
 globalThis.document?.addEventListener('visibilitychange', changed);
 
 export function setMotion(value) {

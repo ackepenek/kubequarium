@@ -18,9 +18,12 @@
 .panel-content { display: flex; flex: 1; flex-direction: column; gap: 24px; min-height: 0; padding: 20px 24px 24px; overflow: hidden auto; }
 .panel-content > * { flex: none; }
 .panel-content:focus-visible { outline-offset: -3px; }
-.panel-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 52px; padding: 8px 14px; border-top: 1px solid var(--line); }
-.panel-foot .button { color: var(--muted); padding: 0 10px; }
-.panel-foot .button:hover:not(:disabled) { color: var(--ink); }
+.panel-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 24px 12px; }
+.panel-actions .button .icon { color: var(--muted); }
+.panel-danger, .panel-danger.button .icon { color: var(--bad-t); }
+.panel-danger { border-color: var(--bad-t); }
+.panel-danger:hover:not(:disabled) { background: var(--bad-soft); }
+.panel-actions p { flex-basis: 100%; }
 .panel-empty { padding: 32px 0; text-align: center; overflow-wrap: anywhere; }
 .panel-gray { display: grid; gap: 24px; padding-top: 8px; }
 .panel-gray > :nth-child(even) { width: 65%; }
@@ -32,6 +35,24 @@
 .panel-which .panel-link { vertical-align: bottom; }
 .panel-proof { display: grid; gap: 4px; font: 400 12.5px/20px var(--mono); overflow-wrap: anywhere; }
 .panel-tries { display: grid; gap: 2px; padding-left: 18px; list-style: disc; }
+
+/* The text of a step can be long, because it has the name of an image */
+.panel-steps .button { padding-block: 7px; text-align: left; overflow-wrap: anywhere; }
+[data-motion=on] .panel-now .panel-other { margin-left: 0; animation: none; }
+.panel-next { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* THE WAY of a service to its pods */
+.panel-way { display: flex; align-items: center; gap: 4px; padding: 16px; border-radius: 12px; background: var(--bg); }
+.panel-way > * { flex: none; }
+.panel-rope { width: 96px; height: 40px; fill: none; stroke: var(--line-strong); stroke-width: 2.5; stroke-linecap: round; }
+.panel-snap { stroke: var(--bad-t); }
+.panel-way .panel-way-boxes { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.panel-no-box { display: grid; place-items: center; width: 36px; height: 32px; border: 2px dashed var(--line-strong); border-radius: 6px; color: var(--muted); font-weight: 600; }
+.panel-near-one { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.panel-touched li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 6px 0; }
+.panel-touched li + li { border-top: 1px solid var(--line); }
+.panel-touched .number { margin-left: auto; }
+.panel-touched .tone-warn { flex-basis: 100%; }
 
 /* FACTS, CONTAINERS, CONDITIONS */
 .panel-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -59,6 +80,11 @@
 .panel-tag { padding: 0 6px; border-radius: 8px; background: var(--sunk); color: var(--muted); font-size: 12px; line-height: 18px; }
 .panel-logs { min-height: 24px; margin-left: auto; padding: 2px 8px; border-radius: 8px; color: var(--accent); font-weight: 600; text-decoration: none; }
 .panel-logs:hover { background: var(--accent-soft); }
+/* As the buttons of the lists and the cards */
+.button.panel-row-actions { flex: none; min-height: 30px; gap: 4px; padding: 0 8px 0 10px; border-color: var(--line); color: var(--accent); font-size: 13px; }
+.button.panel-row-actions:hover { border-color: var(--line-strong); }
+.button.panel-row-actions[aria-expanded=true] { border-color: var(--accent); background: var(--accent-soft); }
+.panel-pods li > .panel-logs { margin-left: 0; }
 .panel-image { color: var(--muted); overflow-wrap: anywhere; }
 .panel-said { overflow-wrap: anywhere; }
 .panel-conditions { width: 100%; border-collapse: collapse; }
@@ -153,6 +179,7 @@ details.panel-section { display: block; margin-bottom: -24px; border-top: 1px so
   .panel-expand { display: none; } /* it fills the screen already */
   .panel-tabs { height: 44px; }
   .panel-logs { min-height: 44px; padding: 12px; margin-block: -8px; }
+  .button.panel-row-actions { min-height: 44px; }
   .panel-more summary { padding: 12px 8px; }
   .log-tools { padding: 8px; }
   .log-step { width: 40px; }

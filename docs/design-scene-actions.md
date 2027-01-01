@@ -6,7 +6,7 @@ The rules of `design.md`, `design-v2.md` and `design-rollout.md` stay. This file
 
 - A click never changes the cluster. Each change goes through `ctx.openAction` and its dialog, with the same locks and reasons as in the panel. The actions come from `actionsOf`, never from a second list.
 - Everything has a way by keyboard, and a name for a screen reader. With motion off all of it works, without movement.
-- Healthy things stay calm. Nothing new moves by itself. Menus and buttons appear only on a click, on focus or under the pointer, and they never move the layout.
+- Healthy things stay calm. Nothing new moves by itself. Menus appear only on a click or by key, and they never move the layout.
 - On a touch screen there is no hover, so each thing must also be reachable with a tap.
 - Speed: no listener and no menu element per box. One listener on the root, one menu for the page. 300 pods, 95 % of frames in 20 ms or less.
 
@@ -31,7 +31,8 @@ The rules of `design.md`, `design-v2.md` and `design-rollout.md` stay. This file
 
 ## 4. Shelf
 
-- A card of a workload gets one button "Actions of NAME" with the sign of three dots. It appears under the pointer and with focus, always on a touch screen, and its place is always free.
+- A card of a workload has one button with the word "Actions" (for a screen reader "Actions of NAME"). It is always there. The first version was three gray dots that appeared only under the pointer, and the user did not find it: a way to act must be seen, with a word on it.
+- Each namespace is a sky-blue field, and each workload a white card in it, with the sign of its kind. A row of the help list ends with the button "Actions", which opens the menu.
 - It opens the same menu: "Details", "History", then all of `actionsOf` (Scale, Restart, Pause or Resume).
 - A card without a workload in the panel (for example a Rollout) has no button.
 

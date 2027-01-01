@@ -1,0 +1,37 @@
+/* Class names start with "bulk-". The dialog uses the looks of action-dialog.css, so that both are one thing to the user. */
+
+/* THE BAR. It floats at the bottom, so the rows do not move when it comes. */
+.bulk-bar { position: sticky; bottom: 4px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin-top: 16px; padding: 8px 8px 8px 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+.bulk-words { display: grid; margin-right: 8px; }
+.bulk-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.button.bulk-danger { border-color: var(--bad-t); color: var(--bad-t); }
+.bulk-all { display: none; }
+body:has(.bulk-bar:not([hidden])) #toast { margin-bottom: 80px; }
+
+/* THE DIALOG */
+dialog.bulk { width: 560px; }
+.bulk .action-dialog-target div { grid-template-columns: 104px minmax(0, 1fr); }
+.bulk-scroll { max-height: 38vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; }
+.bulk-list li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 48px; padding: 6px 14px; }
+.bulk-list li + li { border-top: 1px solid var(--line); }
+.bulk-list li > div { display: grid; min-width: 0; }
+.bulk-list li .small { overflow-wrap: anywhere; }
+.bulk-name { display: flex; gap: 8px; min-width: 0; font-weight: 600; }
+.bulk-name > .muted { flex: none; font-weight: 400; }
+.bulk-sign { color: var(--muted); }
+[data-state=accepted] > .bulk-sign { color: var(--fine-t); }
+[data-state=failed] > .bulk-sign { color: var(--bad-t); }
+.bulk-left h3 { padding: 8px 14px; background: var(--sunk); }
+.bulk-list:not([hidden]) + .bulk-left h3 { border-top: 1px solid var(--line); }
+.bulk-left .bulk-name { font-weight: 400; }
+.bulk-status { font-weight: 600; }
+.bulk-copy { margin-right: auto; }
+
+@media (max-width: 799px) {
+  .bulk-bar { width: auto; padding: 8px; }
+  .bulk-words { flex: 1 1 0; margin: 0 0 0 8px; }
+  .bulk-actions { order: 1; flex: 1 0 100%; }
+  .bulk-actions .button { flex: 1 1 0; }
+  .bulk-all { display: inline-flex; } /* there is no head with a box */
+  body:has(.bulk-bar:not([hidden])) #toast { margin-bottom: 132px; }
+}

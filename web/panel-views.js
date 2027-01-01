@@ -1,18 +1,29 @@
 // Package D: what the panel says about each kind. Every function gives new elements for the data of now,
-// and patch.js changes only what is different. env is { store, nav, now, old, showLog(container), openAction(action), refresh() }.
+// and patch.js changes only what is different. env is { store, nav, now, old, showLog(container), openAction(action), refresh(),
+// historyOf(workload): what is known of its history, null if the object is gone, menuOf: the row with the open menu }.
 import { explain } from './explain.js';
 import { figure } from './figure.js';
-import { didStep, messageText, nearMessage, stepNow, stepsOf, tell, tellNear } from './guide.js';
+import {
+  didStep, messageText, nearlyMatching, nearMessage, nodeMessage, nodeSteps, serviceMessage, stepNow, stepsOf, tell, tellNear, tellNode, touchedBy,
+} from './guide.js';
+import { configMapSummary } from './configmaps.js';
+import { wayBack } from './history.js';
 import { icon } from './icons.js';
+import { kindIcon } from './kind-icons.js';
+import { APP_NAME } from './name.js';
 import { bang, canOpen, longKindLabel, podsText, selOf, servicePods } from './lists-columns.js';
 import { isProblem, nodeState, podsOf, podsOfService, podState, servicesOf, STATES, workloadOf, worst } from './state.js';
 import { rolloutBox } from './rollout-view.js';
-import { gaugeBar } from './scene-art.js';
-import { gull, scene } from './story-art.js';
+import { gaugeBar, rope } from './scene-art.js';
+import { cartoon } from './story.js';
+import { gull } from './story-art.js';
 import { age, bytes, copy, draw, el, longName, stateLabel, toast } from './ui.js';
 import { containersOf, cpuOfLimit, fullest, isNear, loadOf, memOfLimit, NEAR, usageProblem, usedText } from './usage.js';
+import { ingressSummary } from './ingress-view.js';
+import { ingressesOf, isRead, tellService } from './ways.js';
 
 const MAX_PODS = 60; // more are in the Pods list
+const MAX_TOUCHED = 8, MAX_ROPED = 6;
 
 const muted = (text) => el('span', { class: 'muted' }, text);
 const ago = (time, now) => (time ? `${age(time, now)} ago` : '');
@@ -42,21 +53,21 @@ async function copyText(text, words) {
   return done;
 }
 
-// One step is open. Its button does the work, then the next step opens.
-function stepList(pod, state, env) {
-  const steps = stepsOf(pod, state, env.store, env.now), at = stepNow(pod, state, steps);
+// One step is open. Its button does the work, then the next step opens. about: a pod, or { id } of something else. run(id) gives false if it did not work.
+// An older version is an offer: it stays open until the reader wants another way, and it is never checked off.
+function stepList(about, state, steps, run, env) {
+  const at = stepNow(about, state, steps);
   return el('ol', { class: 'panel-tries panel-steps', 'aria-label': 'What to try' }, steps.map((step, i) => {
     const when = i < at ? 'past' : i === at ? 'now' : 'later';
-    const act = async () => {
-      if (await DO[step.id](pod, state, env) === false) return;
-      didStep(pod, state, step.id);
-      env.refresh();
-    };
+    const isOffer = step.id === 'back';
+    const go = () => { didStep(about, state, step.id); env.refresh(); };
+    const act = async () => { if (await run(step.id) !== false && !isOffer) go(); };
     // The key has all that changes the button, because a kept button keeps its listener.
-    return el('li', { class: `panel-${when}`, 'data-key': `${pod.id} ${state} ${step.id} ${when}`, 'aria-current': when === 'now' && 'step' },
-      el('span', { class: 'panel-sign' }, when === 'now' ? draw(gull(44)) : el('b', { 'aria-hidden': 'true' }, when === 'past' ? draw(icon('check')) : String(i + 1))),
+    return el('li', { class: `panel-${when}`, 'data-key': `${about.id} ${state} ${step.id} ${when} ${step.key || step.button}`, 'aria-current': when === 'now' && 'step' },
+      el('span', { class: 'panel-sign' }, when === 'now' ? draw(gull(44)) : el('b', { 'aria-hidden': 'true' }, when === 'past' && !isOffer ? draw(icon('check')) : String(i + 1))),
       el('div', null, el('strong', null, step.title), when === 'now' && el('p', null, step.text),
-        when !== 'later' && step.button && el('button', { class: when === 'now' ? 'button main' : 'panel-again', type: 'button', onclick: act }, when === 'now' ? step.button : 'Do it again')));
+        when !== 'later' && step.button && el('button', { class: when === 'now' ? 'button main' : 'panel-again', type: 'button', onclick: act }, when === 'now' || isOffer ? step.button : 'Do it again'),
+        when === 'now' && step.other && el('button', { class: 'button panel-other', type: 'button', onclick: go }, step.other)));
   }));
 }
 
@@ -71,15 +82,20 @@ export function logHint(pod, env) {
 // others: how many pods of the same workload have a problem, for the panel of a workload.
 // The plain story and the steps. The words of Kubernetes are in proofBox.
 function problemBox(pod, env, others = 0) {
-  const { store, now } = env, state = podState(pod, now, store), text = explain(pod, state, store, now), story = tell(workloadOf(pod, store).name, pod, state, store, now);
+  const { store, now } = env, state = podState(pod, now, store), text = explain(pod, state, store, now), own = workloadOf(pod, store), story = tell(own.name, pod, state, store, now);
   if (!text) return null;
+  const back = env.historyOf && !env.old ? wayBack(pod, state, own.workload, env.historyOf) : null;
+  const run = (id) => (id === 'back' ? env.openAction(back.action) : DO[id](pod, state, env));
   return el('section', { class: 'panel-problem', 'data-key': 'problem' },
-    el('div', { class: `panel-story${env.old ? '' : ' plays'}`, 'data-key': `story ${pod.id} ${story.scene}` }, draw(scene(story.scene))),
+    el('div', { class: `panel-story${env.old ? '' : ' plays'}`, 'data-key': `story ${pod.id} ${story.scene}` }, ...cartoon(story.scene)),
     el('h3', { class: `tone-${STATES[state].tone}` }, text.title),
     others > 0 && el('p', { class: 'panel-which' }, `${others} ${others === 1 ? 'pod needs' : 'pods need'} help. This is about `, link('Pod', pod, env)),
     el('p', null, el('strong', null, `${story.title}.`), ` ${story.text}`),
-    stepList(pod, state, env));
+    back?.why && el('p', { class: 'muted', 'data-key': 'no way back' }, `No way back to an older version: ${back.why}`),
+    stepList(pod, state, withKey(stepsOf(pod, state, store, now, back), back), run, env));
 }
+// A kept button keeps its listener, so the step for an older version is a new one when the action is another one.
+const withKey = (steps, back) => steps.map((step) => (step.id === 'back' && back.action ? { ...step, key: `${back.action.uid} ${back.action.generation} ${back.action.revision}` } : step));
 const closed = (key, title, note, ...content) => el('details', { class: 'panel-section', 'data-key': key }, el('summary', null, el('h3', null, title), note), ...content);
 function proofBox(pod, { store, now }) {
   const told = explain(pod, podState(pod, now, store), store, now);
@@ -113,7 +129,7 @@ function nearBox(pod, env) {
   // The button may be kept while the numbers change, so it reads them when somebody clicks.
   const send = () => { const most = fullest(pod, store); if (most) copyText(nearMessage(pod, most), 'Copied. Paste it in a message to them.'); };
   return el('section', { class: 'panel-problem', 'data-key': 'near' },
-    el('div', { class: `panel-story${env.old ? '' : ' plays'}`, 'data-key': `story ${pod.id} near` }, draw(scene(story.scene))),
+    el('div', { class: `panel-story${env.old ? '' : ' plays'}`, 'data-key': `story ${pod.id} near` }, ...cartoon(story.scene)),
     el('h3', { class: 'tone-warn' }, 'Close to its memory limit'), el('p', null, story.text),
     el('p', null, 'The people who made it can raise the limit, or find out why it needs so much.'),
     el('button', { class: 'button main', type: 'button', 'data-key': `send ${pod.id}`, onclick: send }, 'Copy a message'));
@@ -175,13 +191,15 @@ export function eventsTab(kind, object, env) {
 // ---- pods of something ----
 
 function podList(pods, env, query, ns) {
-  const { store, nav, now } = env;
+  const { store, nav, now, menuOf } = env;
   if (!pods.length) return null;
   return section('pods', `Pods (${pods.length})`,
-    el('ul', { class: 'panel-pods' }, pods.slice(0, MAX_PODS).map((pod) => el('li', { 'data-key': pod.id },
+    el('ul', { class: 'panel-pods' }, pods.slice(0, MAX_PODS).map((pod) => el('li', { 'data-key': pod.id, 'data-menu': `pod/${pod.id}` },
       draw(figure(podState(pod, now, store), 32)),
       el('div', { class: 'panel-pod' }, el('a', { class: 'panel-link', href: nav.href({ sel: selOf('Pod', pod), tab: 'summary' }) }, longName(pod.name)), stateLabel(pod, store, now)),
-      el('a', { class: 'panel-logs', href: nav.href({ sel: selOf('Pod', pod), tab: 'logs' }), 'aria-label': `Logs of ${pod.name}` }, 'Logs')))),
+      el('a', { class: 'panel-logs', href: nav.href({ sel: selOf('Pod', pod), tab: 'logs' }), 'aria-label': `Logs of ${pod.name}` }, 'Logs'),
+      // The panel has the one listener for these buttons.
+      el('button', { class: 'button panel-row-actions', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': menuOf === `pod/${pod.id}` && 'true', 'aria-label': `Actions of ${pod.name}`, title: `Actions of ${pod.name}` }, 'Actions', draw(icon('chevron', 12)))))),
     pods.length > MAX_PODS && el('a', { class: 'button', 'data-key': 'all', href: nav.href({ view: 'pods', ns, q: query, filter: '' }) }, `Show all ${pods.length} pods`));
 }
 
@@ -264,27 +282,81 @@ function workloadSummary(workload, env) {
   ];
 }
 
-// ---- service, node ----
+// ---- service ----
+
+function ropeRow({ gap, pods }, { store, now }) {
+  const shown = pods.slice(0, MAX_ROPED);
+  return el('div', { class: `panel-way${gap ? ' panel-broken' : ''}`, 'data-key': 'way', 'aria-hidden': 'true' },
+    draw(kindIcon('Service', 40)), draw(rope(Boolean(gap))),
+    el('div', { class: 'panel-way-boxes' }, shown.length ? shown.map((pod) => el('span', { 'data-key': pod.id, title: pod.name }, draw(figure(podState(pod, now, store), 40)))) : el('span', { class: 'panel-no-box' }, '?'),
+      pods.length > shown.length && el('span', { class: 'muted number', 'data-key': 'more' }, `+${pods.length - shown.length}`)));
+}
+
+function nearList(service, env) {
+  const near = nearlyMatching(service, env.store), wanted = Object.entries(service.selector).map((entry) => entry.join('='));
+  return el('dl', { class: 'panel-facts', 'data-key': 'near' },
+    fact('It looks for', wanted.map((text) => el('code', null, text))),
+    fact('Nearly the same', near.map(({ own, instead }) => el('div', { class: 'panel-near-one' }, link(own.kind, own, env), instead.map((text) => el('code', null, text))))));
+}
+
+// The way from the service to its pods, on top of the panel. It says where it ends.
+function wayBox(service, way, env) {
+  const { store, now, nav } = env;
+  if (!way.gap) return el('section', { class: 'panel-section', 'data-key': 'way' }, ropeRow(way, env), el('p', null, way.text));
+  const bad = way.gap === 'ready' && way.pods[way.pods.map((pod) => podState(pod, now, store)).indexOf(worst(way.pods.map((pod) => podState(pod, now, store))))];
+  const own = bad ? workloadOf(bad, store) : way.workload && { ...way.workload, workload: way.workload }, to = own && (own.workload ? selOf(own.kind, own) : selOf('Pod', bad));
+  const send = () => copyText(serviceMessage(service, store, now), 'Copied. Paste it in a message to them.');
+  const story = bad && tell(own.name, bad, podState(bad, now, store), store, now);
+  return el('section', { class: 'panel-problem', 'data-key': 'problem' }, ropeRow(way, env),
+    el('h3', { class: way.gap === 'asleep' ? 'tone-calm' : 'tone-bad' }, way.title), el('p', null, way.text, story && ` ${story.title}.`),
+    way.gap === 'match' && nearList(service, env),
+    el('div', { class: 'panel-next' },
+      to && el('a', { class: 'button main', href: nav.href({ sel: to, tab: 'summary' }) }, bad ? 'Show me what to do' : `Open ${own.name} to scale it`),
+      el('button', { class: `button${to ? '' : ' main'}`, type: 'button', 'data-key': `send ${service.id} ${way.gap}`, onclick: send }, 'Copy a message')));
+}
 
 const portLine = ({ name, port, target, nodePort, protocol }) => el('li', { 'data-key': `${port}/${protocol}` },
   el('code', null, `${port} to ${target}, ${protocol}`), (name || nodePort > 0) && muted([' ', name, name && nodePort > 0 && ', ', nodePort > 0 && `port ${nodePort} on each node`].filter(Boolean).join('')));
 
 function serviceSummary(service, env) {
   const { store } = env, pods = podsOfService(service, store), selector = Object.entries(service.selector);
-  const count = servicePods(service, store);
+  const count = servicePods(service, store), way = isRead(store, 'pod') ? tellService(service, store) : null;
   return [
     !selector.length && el('p', { class: 'panel-note', 'data-key': 'note' }, 'This service has no selector, so Kubequarium cannot see its pods.'),
-    selector.length > 0 && !pods.length && store.status.kinds.pod.synced && el('section', { class: 'panel-problem', 'data-key': 'problem' },
-      el('h3', { class: 'tone-warn' }, 'No pod matches this selector'), el('p', null, 'Requests to this service get no answer.'),
-      el('ul', { class: 'panel-tries', 'aria-label': 'What to try' }, el('li', null, 'Compare the selector below with the labels of your pods.'))),
+    way && wayBox(service, way, env),
     facts(
       fact('Type', service.type), selector.length > 0 && fact('Pods', el('span', { class: count.tone && `tone-${count.tone}` }, count.text)),
+      fact('Used by', ingressesOf(service, store).map((ingress) => link('Ingress', ingress, env))),
       fact('Cluster IP', service.clusterIP === 'None' ? 'None (headless)' : service.clusterIP),
       fact('External', service.external.join(', ')), fact('Age', age(service.created, env.now)),
     ),
     service.ports.length > 0 && section('ports', 'Ports', el('ul', { class: 'panel-ports' }, service.ports.map(portLine))),
-    selector.length > 0 && section('selector', 'Selector', pairs(selector)),
+    way?.gap !== 'match' && selector.length > 0 && section('selector', 'Selector', pairs(selector)),
     podList(pods, env, '', service.ns),
+  ];
+}
+
+// ---- node ----
+
+function touchedLine({ own, here, all, alone }, state, env) {
+  return el('li', { 'data-key': own.id, 'data-menu': own.workload && `${own.kind.toLowerCase()}/${own.ns}/${own.name}` }, link(own.kind, own, env),
+    el('span', { class: 'muted number' }, own.kind === 'Pod' ? '' : `${here} of ${all} ${all === 1 ? 'pod' : 'pods'} here`),
+    alone && state.tone === 'bad' && el('span', { class: 'tone-warn' }, 'No ready pod on another node'));
+}
+
+// What the condition means, what to do, and who is touched.
+function nodeProblem(node, state, env) {
+  const steps = nodeSteps(state), touched = touchedBy(node, env.store);
+  if (!steps.length) return [];
+  const story = tellNode(node, state), left = touched.length - MAX_TOUCHED;
+  const send = () => copyText(nodeMessage(node, env.store), 'Copied. Paste it in a message to them.');
+  return [
+    el('section', { class: 'panel-problem', 'data-key': 'problem' },
+      el('div', { class: `panel-story${env.old ? '' : ' plays'}`, 'data-key': `story ${story.scene}` }, ...cartoon(story.scene)),
+      el('h3', { class: `tone-${state.tone}` }, state.text), el('p', null, el('strong', null, `${story.title}.`), ` ${story.text}`),
+      stepList({ id: `node/${node.name}` }, state.text, steps, send, env)),
+    section('touched', `Workloads with pods here (${touched.length})`, touched.length ? el('ul', { class: 'panel-touched' }, touched.slice(0, MAX_TOUCHED).map((one) => touchedLine(one, state, env))) : el('p', { class: 'muted' }, 'None.'),
+      left > 0 && el('p', { class: 'muted' }, `And ${left} more. All their pods are in the list below.`)),
   ];
 }
 
@@ -292,8 +364,9 @@ function nodeSummary(node, env) {
   const { store, now } = env, state = nodeState(node), load = loadOf(node, store), why = usageProblem(store), pods = [...store.pods.values()].filter((pod) => pod.node === node.name);
   const sorted = pods.map((pod) => ({ pod, bad: isProblem(podState(pod, now, store)) })).sort((a, b) => b.bad - a.bad || (a.pod.name < b.pod.name ? -1 : 1)).map(({ pod }) => pod);
   return [
+    ...nodeProblem(node, state, env),
     facts(
-      fact('State', el('span', { class: `tone-${state.tone}` }, state.text)), fact('Version', node.version),
+      state.tone === 'fine' && fact('State', el('span', { class: 'tone-fine' }, state.text)), fact('Version', node.version),
       fact('CPU', `${node.cpu} cores`), fact('Memory', bytes(node.memoryMi)), fact('Pods', `${pods.length} of ${node.maxPods}`), fact('Age', age(node.created, now)),
     ),
     (load || why) && section('usage', 'CPU and memory', load ? [gauge('Memory', usedText(load.mem), load.mem), gauge('CPU', usedText(load.cpu), load.cpu)] : el('p', { class: 'muted' }, why)),
@@ -303,15 +376,28 @@ function nodeSummary(node, env) {
 }
 
 export function summaryTab(kind, object, env) {
-  const make = { Pod: podSummary, Service: serviceSummary, Node: nodeSummary }[kind] || workloadSummary;
+  const make = { Pod: podSummary, Service: serviceSummary, Node: nodeSummary, Ingress: ingressSummary, ConfigMap: configMapSummary }[kind] || workloadSummary;
   return make(object, env);
 }
 
 // ---- actions ----
 
-// [{ text, action, reason }]. reason: why it is not possible now.
-export function actionsOf(kind, object) {
+// What the program was started for, for actionsOf: { only } is its one namespace, { read } the one that is read now. "" is all.
+export const scopeOf = (ctx) => ({ only: ctx.info?.()?.namespace || '', read: ctx.source()?.ns || '' });
+
+function nodeActions({ name, unschedulable }, { only, read }) {
+  const action = (verb) => ({ verb, kind: 'Node', ns: '', name });
+  const outside = only ? `${APP_NAME} was started for the namespace ${only} only, and a node belongs to all.` : '';
+  return [
+    unschedulable ? { text: 'Uncordon', hint: 'Open it for new pods', reason: outside, action: action('uncordon') } : { text: 'Cordon', hint: 'Close it for new pods', reason: outside, action: action('cordon') },
+    { text: 'Drain', hint: 'Close it, and move its pods away', reason: outside || (read ? `Only the pods of ${read} are read, so nobody knows what else is on this node.` : ''), action: action('drain') },
+  ];
+}
+
+// [{ text, hint, action, reason }]. reason: why it is not possible now. hint: the plain words for a word of Kubernetes. The dangerous one is the last.
+export function actionsOf(kind, object, scope = { only: '', read: '' }) {
   const { ns, name, uid } = object;
+  if (kind === 'Node') return nodeActions(object, scope);
   if (kind === 'Pod') {
     const reason = object.ownerKind === 'Node' ? 'The node manages this pod.' : object.phase === 'Terminating' ? 'It is already leaving.' : '';
     return [{ text: 'Delete pod', reason, action: { verb: 'delete', kind, ns, name, uid } }];

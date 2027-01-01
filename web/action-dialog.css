@@ -34,7 +34,9 @@
 
 .action-dialog-error { padding: 12px 16px; border-radius: 8px; background: var(--bad-soft); color: var(--bad-t); font-weight: 600; overflow-wrap: anywhere; }
 .action-dialog-why { color: var(--muted); }
-.action-dialog-why[data-lock] { padding: 12px 16px; border-radius: 8px; background: var(--sunk); color: var(--ink); font-weight: 600; }
+.action-dialog-lock { display: grid; gap: 8px; padding: 12px 16px; border-radius: 12px; background: var(--accent-soft); }
+.action-dialog-unlock { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.action-dialog-unlock pre { margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Always on the screen, also if the rest must scroll */
 .action-dialog-buttons { position: sticky; bottom: 0; margin: 0 -24px -24px; padding: 8px 24px 24px; background: var(--surface); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 

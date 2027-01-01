@@ -143,3 +143,23 @@ test('the history never throws, and does not wait for ever', async () => {
   assert.deepEqual(await asked, { ok: false, code: 'timeout', message: '' });
   assert.equal(calls[0].signal.aborted, true);
 });
+
+test('the values are asked with the key, and only when somebody wants them', async () => {
+  const { source, calls } = live({ fetch: async () => answer(200, { yaml: 'a: 1\n', hidden: 0, resourceVersion: '1' }) }), CONFIG = { kind: 'ConfigMap', ns: 'shop', name: 'web' };
+  assert.equal((await source.object(CONFIG)).object.yaml, 'a: 1\n');
+  assert.equal(calls[0].url, '/api/object?context=my+cluster&kind=ConfigMap&ns=shop&name=web');
+  assert.equal(calls[0].headers?.['X-Kubequarium-Key'], undefined);
+  await source.object(CONFIG, true);
+  assert.match(calls[1].url, /&values=1$/);
+  assert.ok('X-Kubequarium-Key' in calls[1].headers);
+  await source.object({ kind: 'Node', ns: '', name: 'n' });
+  assert.equal(calls[2].url, '/api/object?context=my+cluster&kind=Node&name=n');
+});
+
+test('the ConfigMaps are read with one GET, and a refusal is an answer', async () => {
+  const list = { items: [], more: true }, { source, calls } = live({ fetch: async () => answer(200, list) });
+  assert.deepEqual(await source.configMaps({ ns: '' }), { ok: true, list });
+  await source.configMaps({ ns: 'shop' });
+  assert.deepEqual(calls.map(({ url }) => url), ['/api/configmaps?context=my+cluster', '/api/configmaps?context=my+cluster&ns=shop']);
+  assert.deepEqual(await live({ fetch: async () => answer(403, { code: 'forbidden', message: 'm' }) }).source.configMaps({}), { ok: false, code: 'forbidden', message: 'm' });
+});

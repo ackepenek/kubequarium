@@ -1,0 +1,8 @@
+/* The dialog that empties a node. It uses the looks of action-dialog.css, bulk.css and the ship of scene.css. */
+.drain .bulk-scroll { max-height: 26vh; }
+.drain-sea { margin: 0; padding: 10px 16px 6px; background: var(--sky); border-radius: 12px; }
+.drain .nodes-ship { width: min(100%, 420px); margin: 0 auto; }
+.drain-box { display: grid; place-items: center; width: var(--slot); height: var(--slot); }
+.drain-again { margin-right: auto; }
+.drain [data-state=waiting] > .bulk-sign { color: var(--warn-t); }
+.drain .action-dialog-texts { gap: 6px; }

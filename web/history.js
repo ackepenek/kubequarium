@@ -1,6 +1,7 @@
 // The History tab of a workload: its words, when it is read, and its list. See docs/design-rollout.md.
 // The words for a change are only here. The dialog for a rollback uses them too.
 import { icon } from './icons.js';
+import { culprit } from './state.js';
 import { age, count, draw, el } from './ui.js';
 
 export const HISTORY_KINDS = ['Deployment', 'StatefulSet', 'DaemonSet'];
@@ -70,6 +71,43 @@ export function whyNoWayBack(workload, history, { gone, old }) {
   if (old) return 'This is old data. Changes are off.';
   if (workload.paused) return `This ${workload.kind.toLowerCase()} is paused. Resume it before you go back.`;
   return history.generation === workload.generation ? '' : 'It changed after this history was read.';
+}
+
+// ---- the way back, for the first step of a problem ----
+
+const MAY_BE_THE_VERSION = ['image', 'crash', 'config']; // problems that can come with a new version
+const HASH_LABELS = ['pod-template-hash', 'controller-revision-hash'];
+export const shortImage = (image) => image.split('/').at(-1).replace(/@sha256:([0-9a-f]{12})[0-9a-f]+$/, '@$1');
+
+function isMadeFrom(pod, { hash }) {
+  const label = HASH_LABELS.map((name) => pod.labels[name]).find(Boolean);
+  return !label || !hash || label === hash;
+}
+
+// What the older one has instead, in words. For an image its name stands on the button.
+function differs(state, { revision, undo }) {
+  const all = undo.filter((c) => c.what !== 'restart'), some = all.slice(0, 2).map(changeText).join('. ');
+  return state === 'image' ? `Revision ${revision} uses another image.` : `What would change: ${some}.${all.length > 2 ? ` And ${all.length - 2} more.` : ''}`;
+}
+
+// null: nothing to offer. { why }: it is not possible now. { reading: true }: not known yet. Else { button, differs, action } for the newest older revision
+// that can make a difference. historyOf(workload) gives { history, error, loading } of a reader.
+export function wayBack(pod, state, workload, historyOf) {
+  if (!workload || !MAY_BE_THE_VERSION.includes(state) || !HISTORY_KINDS.includes(workload.kind)) return null;
+  if (workload.paused) return { why: whyNoWayBack(workload, null, {}) };
+  const { history, error, loading } = historyOf(workload);
+  if (error && !loading) return { why: problemText(error) };
+  if (loading && history?.generation !== workload.generation) return { reading: true };
+  const current = history?.generation === workload.generation && history.revisions.find((r) => r.current);
+  if (!current || !isMadeFrom(pod, current)) return null; // a pod of another version: the change is on its way already
+  const broken = culprit(pod), image = broken?.image || pod.image;
+  const older = history.revisions.find((r) => r.revision < current.revision && (state === 'image' ? !r.images.includes(image) : r.undo.some((c) => c.what !== 'restart')));
+  if (!older) return null;
+  const { kind, ns, name } = workload, { revision, undo } = older, images = undo.filter((c) => c.what === 'image'), to = (images.find((c) => c.container === broken?.name) || images[0])?.to;
+  return {
+    button: `Go back to revision ${revision}${to ? ` (${shortImage(to)})` : ''}`, differs: differs(state, older),
+    action: { verb: 'rollback', kind, ns, name, revision, uid: history.uid, generation: history.generation, undo },
+  };
 }
 
 // ---- reading ----

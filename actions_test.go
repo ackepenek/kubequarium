@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 const (
@@ -17,6 +19,8 @@ const (
 	restartWeb  = `{"verb":"restart","kind":"Deployment","ns":"shop","name":"web"}`
 	deleteWeb   = `{"verb":"delete","kind":"Pod","ns":"shop","name":"web-1","uid":"u1"}`
 	pauseWeb    = `{"verb":"pause","kind":"Deployment","ns":"shop","name":"web"}`
+	evictWeb    = `{"verb":"evict","kind":"Pod","ns":"shop","name":"web-1","uid":"u1"}`
+	cordonNode  = `{"verb":"cordon","kind":"Node","ns":"","name":"n1.example","uid":"u1"}`
 	rollbackWeb = `{"verb":"rollback","kind":"Deployment","ns":"shop","name":"web","revision":1,"uid":"u1","generation":7}`
 )
 
@@ -46,8 +50,15 @@ func code(t *testing.T, body string) string {
 }
 
 // workload answers every request with an object of generation 7.
-func workload(w http.ResponseWriter, _ *http.Request) bool {
-	io.WriteString(w, `{"metadata":{"generation":7}}`)
+func workload(w http.ResponseWriter, r *http.Request) bool {
+	switch {
+	case strings.Contains(r.URL.Path, "/nodes/"):
+		io.WriteString(w, `{"metadata":{"uid":"u1"}}`) // a node has no generation
+	case strings.HasSuffix(r.URL.Path, "/eviction"):
+		io.WriteString(w, `{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Success","code":201}`)
+	default:
+		io.WriteString(w, `{"metadata":{"generation":7}}`)
+	}
 	return true
 }
 
@@ -65,8 +76,8 @@ func TestAllowWriteNeedsAKnownContext(t *testing.T) {
 	if len(one.key) != 64 || one.key == two.key {
 		t.Errorf("keys %q and %q", one.key, two.key)
 	}
-	if k := openKube(t, file, ""); k.key != "" {
-		t.Error("a read-only program has a key")
+	if k := openKube(t, file, ""); len(k.key) != 64 || len(k.writable) != 0 { // the key is also for the values of an object
+		t.Errorf("a read-only program has the key %q and can change %v", k.key, k.writable)
 	}
 }
 
@@ -92,6 +103,15 @@ func TestActions(t *testing.T) {
 			{"PATCH", "/apis/apps/v1/namespaces/shop/deployments/web", "", "application/merge-patch+json", `\{"spec":\{"paused":false\}\}`}}},
 		{deleteWeb, `{"ok":true,"generation":null}`, []request{
 			{"DELETE", "/api/v1/namespaces/shop/pods/web-1", "", "application/json", `\{"apiVersion":"v1","kind":"DeleteOptions","preconditions":\{"uid":"u1"\}\}`}}},
+		{evictWeb, `{"ok":true,"generation":null}`, []request{
+			{"POST", "/api/v1/namespaces/shop/pods/web-1/eviction", "", "application/json",
+				`\{"apiVersion":"policy/v1","deleteOptions":\{"preconditions":\{"uid":"u1"\}\},"kind":"Eviction","metadata":\{"name":"web-1","namespace":"shop"\}\}`}}},
+		{cordonNode, `{"ok":true,"generation":null}`, []request{
+			{"PATCH", "/api/v1/nodes/n1.example", "", "application/json-patch+json",
+				`\[\{"op":"test","path":"/metadata/uid","value":"u1"\},\{"op":"add","path":"/spec/unschedulable","value":true\}\]`}}},
+		{strings.Replace(cordonNode, "cordon", "uncordon", 1), `{"ok":true,"generation":null}`, []request{
+			{"PATCH", "/api/v1/nodes/n1.example", "", "application/json-patch+json",
+				`\[\{"op":"test","path":"/metadata/uid","value":"u1"\},\{"op":"add","path":"/spec/unschedulable","value":false\}\]`}}},
 	} {
 		api := newFakeAPI(t)
 		api.answer = workload
@@ -199,6 +219,17 @@ func TestRefusedActionsSendNothing(t *testing.T) {
 		"coded path":              {"a", strings.Replace(restartWeb, "web", "web%2Fscale", 1), nil, 400, "invalid"},
 		"query in the name":       {"a", strings.Replace(restartWeb, "web", "web?dryRun=All", 1), nil, 400, "invalid"},
 		"path in the namespace":   {"a", strings.Replace(restartWeb, "shop", "shop/secrets", 1), nil, 400, "invalid"},
+		"evict without a uid":     {"a", strings.Replace(evictWeb, `,"uid":"u1"`, "", 1), nil, 400, "invalid"},
+		"evict a deployment":      {"a", strings.Replace(evictWeb, "Pod", "Deployment", 1), nil, 400, "invalid"},
+		"evict outside":           {"a", strings.Replace(evictWeb, "shop", "bank", 1), nil, 403, "outside"},
+		"evict, no key":           {"a", evictWeb, func(r *http.Request) { r.Header.Del(keyHeader) }, 401, "badkey"},
+		"cordon without a uid":    {"a", strings.Replace(cordonNode, `,"uid":"u1"`, "", 1), nil, 400, "invalid"},
+		"cordon with a namespace": {"a", strings.Replace(cordonNode, `"ns":""`, `"ns":"shop"`, 1), nil, 400, "invalid"},
+		"cordon a pod":            {"a", strings.Replace(evictWeb, "evict", "cordon", 1), nil, 400, "invalid"},
+		"delete a node":           {"a", strings.Replace(cordonNode, "cordon", "delete", 1), nil, 400, "invalid"},
+		"drain a node":            {"a", strings.Replace(cordonNode, "cordon", "drain", 1), nil, 400, "invalid"},
+		"path in the node":        {"a", strings.Replace(cordonNode, "n1.example", "n1/status", 1), nil, 400, "invalid"},
+		"cordon in one namespace": {"a", cordonNode, nil, 403, "outside"},
 		"no namespace":            {"a", strings.Replace(restartWeb, "shop", "", 1), nil, 400, "invalid"},
 	} {
 		status, answer := do(t, k, c.context, c.body, c.change)
@@ -207,7 +238,7 @@ func TestRefusedActionsSendNothing(t *testing.T) {
 		}
 	}
 	readOnly := openKube(t, file, "")
-	for _, body := range []string{scaleWeb, restartWeb, deleteWeb, pauseWeb, rollbackWeb} {
+	for _, body := range []string{scaleWeb, restartWeb, deleteWeb, pauseWeb, rollbackWeb, evictWeb, cordonNode} {
 		if status, answer := do(t, readOnly, "a", body, nil); status != 403 || code(t, answer) != "readonly" {
 			t.Errorf("without the flag: %d %s", status, answer)
 		}
@@ -313,6 +344,73 @@ func TestWriteOnly(t *testing.T) {
 		}
 		if want := map[bool]int{true: 1}[r.ok]; next.n != want {
 			t.Errorf("%s: %d requests went out", name, next.n)
+		}
+	}
+}
+
+// An eviction is asked for one time, and nothing else follows, whatever the cluster says.
+func TestRefusedEviction(t *testing.T) {
+	budget := metav1.StatusCause{Type: "DisruptionBudget", Message: "The disruption budget web needs 2 healthy pods and has 2 currently"}
+	for name, c := range map[string]struct {
+		cluster int32
+		reason  metav1.StatusReason
+		message string
+		causes  []metav1.StatusCause
+		status  int
+		want    apiProblem
+	}{
+		"budget": {429, "TooManyRequests", "Cannot evict pod as it would violate the pod's disruption budget.", []metav1.StatusCause{budget}, 429,
+			apiProblem{"budget", "Cannot evict pod as it would violate the pod's disruption budget. " + budget.Message}},
+		"busy":        {429, "TooManyRequests", "later", nil, 422, apiProblem{"rejected", "later"}},
+		"two budgets": {500, "InternalError", "This pod has more than one PodDisruptionBudget", nil, 422, apiProblem{"rejected", "This pod has more than one PodDisruptionBudget"}},
+		"new pod":     {409, "Conflict", "the uid is different", nil, 409, apiProblem{"conflict", "the uid is different"}},
+		"gone":        {404, "NotFound", "not found", nil, 404, apiProblem{"gone", "not found"}},
+		"forbidden":   {403, "Forbidden", "no", nil, 403, apiProblem{"forbidden", "no"}},
+	} {
+		api := newFakeAPI(t)
+		api.answer = func(w http.ResponseWriter, r *http.Request) bool {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(int(c.cluster))
+			json.NewEncoder(w).Encode(metav1.Status{TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"}, Status: "Failure",
+				Code: c.cluster, Reason: c.reason, Message: c.message, Details: &metav1.StatusDetails{Causes: c.causes}})
+			return true
+		}
+		status, answer := do(t, openKube(t, writeConfig(t, "a="+api.URL), "", "a"), "a", evictWeb, nil)
+		var got apiProblem
+		if err := json.Unmarshal([]byte(answer), &got); err != nil || status != c.status || got != c.want {
+			t.Errorf("%s: %d %s", name, status, answer)
+		}
+		if sent := api.seen(); len(sent) != 1 || sent[0].method != "POST" {
+			t.Errorf("%s: sent %v", name, sent)
+		}
+	}
+}
+
+// The cluster answers 422 when the test of the uid fails.
+func TestCordonOfAnotherNode(t *testing.T) {
+	for name, c := range map[string]struct {
+		after  string // "": it is not there any more
+		status int
+		code   string
+	}{
+		"a new node": {`{"metadata":{"uid":"u2"}}`, 409, "conflict"},
+		"gone":       {"", 404, "gone"},
+		"the same":   {`{"metadata":{"uid":"u1"}}`, 422, "rejected"},
+	} {
+		api := newFakeAPI(t)
+		api.answer = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.Method == "PATCH" {
+				sendStatus(w, 422, "Invalid", "because")
+			} else if c.after == "" {
+				sendStatus(w, 404, "NotFound", "not found")
+			} else {
+				io.WriteString(w, c.after)
+			}
+			return true
+		}
+		status, answer := do(t, openKube(t, writeConfig(t, "a="+api.URL), "", "a"), "a", cordonNode, nil)
+		if sent := api.seen(); status != c.status || code(t, answer) != c.code || len(sent) != 2 || sent[1].method != "GET" {
+			t.Errorf("%s: %d %s, sent %v", name, status, answer, sent)
 		}
 	}
 }

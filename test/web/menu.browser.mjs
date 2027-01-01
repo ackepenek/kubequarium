@@ -22,6 +22,9 @@ const passed = await inChrome(async ({ send, run, until, press, size, shot, chec
   const middle = async (expression) => {
     await run(`${expression}.scrollIntoView({ block: 'nearest' })`);
     await wait(60);
+    // The page changes with a frame, for example when the panel closes. A busy computer may need long for one.
+    await run('window.drawn = false; requestAnimationFrame(() => requestAnimationFrame(() => { window.drawn = true; })); void 0');
+    await until('window.drawn');
     return run(`(({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 }))(${expression}.getBoundingClientRect())`);
   };
   const mouse = async ({ x, y }, { button = 'left', times = 1 } = {}) => {
@@ -68,6 +71,7 @@ const passed = await inChrome(async ({ send, run, until, press, size, shot, chec
     await slow();
     await click(box(one));
     await wait(400);
+    await until(item('logs')); // a busy computer needs longer
     await click(item('logs'));
     await is('"Logs" opens the logs', `!${MENU} && ${sel} === 'pod ${one} logs'`);
     await slow();
@@ -77,12 +81,14 @@ const passed = await inChrome(async ({ send, run, until, press, size, shot, chec
     await slow();
     await click(box(one));
     await wait(400);
+    await until(item('history')); // a busy computer needs longer
     await click(item('history'));
     await is('"History" opens the history of the workload', `/^deployment .* history$/.test(${sel})`);
     await run('bench.nav.go({ sel: null })');
     await slow();
     await click(box(one));
     await wait(400);
+    await until(item('delete')); // a busy computer needs longer
     await click(item('delete'));
     await is('"Delete pod" only asks', `${DIALOG}.open && ${DIALOG}.innerText.includes('Delete pod ${one}?') && bench.store.pods.get([...bench.store.pods.values()].find((p) => p.name === '${one}').id).phase !== 'Terminating'`);
     await press('Escape');
@@ -172,6 +178,14 @@ const passed = await inChrome(async ({ send, run, until, press, size, shot, chec
     await open('n=300&v=nodes&light', 'document.querySelector(".nodes-deck .boxes-pod")');
     await click('document.querySelector(".nodes-deck .boxes-pod")');
     await is('the ships have the menu too', MENU);
+    await press('Escape');
+    await run('document.querySelector(".nodes-open").focus()');
+    await press('m');
+    await is('a ship has the menu of its node', `${MENU} && ${ITEMS}[0].dataset.key === 'details' && ${MENU}.querySelector('.pop-menu-title').innerText === document.querySelector('.nodes-open').textContent`);
+    await press('Escape');
+    await slow();
+    await click('document.querySelector(".nodes-deck .boxes-pod")');
+    await is('and the box opens its own again', `${MENU} && ${item('logs')}`);
     await run('document.getElementById("view").scrollBy(0, 40)');
     await is('a scroll closes it', `!${MENU}`);
     await slow();
@@ -248,7 +262,8 @@ const passed = await inChrome(async ({ send, run, until, press, size, shot, chec
       await run('bench.store.apply({ kind: "link", type: "DOWN" })');
       await is(`old data at ${width} x ${height}`, `${MENU} && ${item('delete')}.innerText.includes('This is old data')`);
       await wait(600);
-      check('the menu got wider, and is still inside the window', await run(`Boolean(${MENU}) && ${MENU}.offsetWidth > ${before} && ${inWindow}`));
+      // The menu moves to the left with the next frame. A busy computer may need long for one.
+      await is('the menu got wider, and is still inside the window', `${MENU} && ${MENU}.offsetWidth > ${before} && ${inWindow}`);
       await run(`${MENU}.scrollTo(0, 9999)`);
       check('its end can be reached', await run(`${item('delete')}.getBoundingClientRect().bottom <= ${MENU}.getBoundingClientRect().bottom`));
     }

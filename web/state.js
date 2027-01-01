@@ -1,4 +1,5 @@
 // What the objects mean. Only pure functions. `now` is always a number in ms.
+import { isBroken } from './ways.js';
 
 // tone: fine, wait and calm never need the user. warn and bad always do.
 // The order is the order of the rules in podState, and of worst() inside one tone.
@@ -152,6 +153,7 @@ export function find(sel, store) {
   if (sel.kind === 'node') return store.nodes.get(sel.name) || null;
   if (sel.kind === 'pod') return store.pods.get(`${sel.ns}/${sel.name}`) || null;
   if (sel.kind === 'service') return store.services.get(`${sel.ns}/${sel.name}`) || null;
+  if (sel.kind === 'ingress') return store.ingresses.get(`${sel.ns}/${sel.name}`) || null;
   return store.workloads.get(`${WORKLOAD_KINDS[sel.kind]}/${sel.ns}/${sel.name}`) || null;
 }
 
@@ -167,6 +169,7 @@ const FILTERS = {
     problems: (workload, store, now) => statesOf(workload, store, now).some(isProblem),
     ...Object.fromEntries(Object.entries(WORKLOAD_KINDS).map(([key, kind]) => [key, (workload) => workload.kind === kind])),
   },
+  service: { problems: isBroken },
   event: { warnings: (event) => event.warning },
 };
 
@@ -174,6 +177,7 @@ const SEARCH = {
   pod: (p, store, now) => [p.name, p.ns, workloadOf(p, store).name, p.owner, p.node, p.image, ...p.containers.map((c) => c.image), stateText(p, now, store)],
   workload: (w, store, now) => [w.name, w.ns, w.kind, w.owner, ...w.images, ...podsOf(w.id, store).map((p) => stateText(p, now, store))],
   service: (s) => [s.name, s.ns, s.type, s.clusterIP, ...s.external],
+  ingress: (i) => [i.name, i.ns, i.class, ...i.address, ...i.rules.flatMap((r) => [r.host + r.path, r.service])],
   node: (n) => [n.name, nodeState(n).text],
   event: (e) => [e.name, e.ns, e.kind, e.reason, e.message],
 };

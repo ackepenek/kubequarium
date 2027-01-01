@@ -78,9 +78,17 @@ const KINDS = {
     small: '<path class="no" d="M10 7v6M3.8 13v-2.8h12.4V13"/><rect class="b" x="5.5" y="1.5" width="9" height="5.5" rx=".6"/><rect x="1.2" y="13.2" width="5" height="5" rx=".5"/><rect x="7.5" y="13.2" width="5" height="5" rx=".5"/><rect x="13.8" y="13.2" width="5" height="5" rx=".5"/>',
     large: '<path class="no" d="M24 19v4.5M15 29v-5.5h18V29M24 23.5V29"/><rect class="b" x="18.7" y="12.5" width="10.6" height="6.5" rx="1"/><rect x="11.7" y="28.5" width="6.6" height="6" rx="1"/><rect x="20.7" y="28.5" width="6.6" height="6" rx="1"/><rect x="29.7" y="28.5" width="6.6" height="6" rx="1"/>',
   },
+  Ingress: { // a lighthouse: it shows requests the way in
+    small: '<path d="M7 18.500l1.400-9.500h3.200l1.400 9.500z"/><path class="no" d="M7.700 13.800h4.600M4.500 18.500h11M14.800 5.600l3.200-1.600M14.800 7.600l3.200 1.200M5.200 5.600L2 4M5.200 7.600L2 8.800"/><path class="b" d="M7.300 9V5L10 2l2.700 3v4z"/>',
+    large: '<path d="M20.300 35l1.700-13h4l1.700 13z"/><path class="no" d="M21 29.500h6M17 35h14M31 16.500l4-2M31 19.500l4 1.500M17 16.500l-4-2M17 19.500l-4 1.500"/><path class="b" d="M20.500 22v-5.500L24 12.500l3.500 4V22z"/>',
+  },
   Node: {
     small: `${cube(6.9, 7, 6.1)}<path class="solid" d="${cog(13.5, 13.5, 3.9, 1.9)}"/><circle class="b" style="stroke:none" cx="13.5" cy="13.5" r="1.9"/>`,
     large: `${cube(17.5, 18, 5.4)}${cube(27.8, 16, 4.6)}<path class="b" d="${cog(26.8, 28.8, 5, 2.2)}"/><circle cx="26.8" cy="28.8" r="2"/>`,
+  },
+  ConfigMap: { // a sheet with names and values
+    small: '<rect x="2.8" y="1.6" width="14.4" height="16.8" rx="1.2"/><path class="no" d="M6 6h2M10.5 6H14M6 10h2M10.5 10H14M6 14h2M10.5 14H14"/>',
+    large: '<rect x="14.5" y="12.5" width="19" height="23" rx="1.5"/><rect class="b" x="14.5" y="12.5" width="7" height="23" rx="1.5"/><path class="no" d="M25 18.5h5M25 24h5M25 29.5h5"/>',
   },
   Namespace: {
     small: '<rect class="a" style="stroke:none" x="2.5" y="2.5" width="15" height="15"/><path class="no" style="stroke-linecap:butt" stroke-dasharray="4 3.5" stroke-dashoffset="2" d="M2.5 2.5h15v15h-15z"/>',
@@ -107,3 +115,9 @@ export function kindIcon(kind, size) {
 
 // Two boxes on a shelf: the sign of the overview in the menu.
 export const overviewIcon = () => '<svg class="kind mini" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><g class="s"><rect class="b" x="2.5" y="6" width="6.6" height="6.6" rx="1"/><rect x="10.9" y="6" width="6.6" height="6.6" rx="1"/><path class="no" d="M1.5 15.4h17"/></g></svg>';
+
+// Two places and the rope between them: the sign of the map.
+const mapIcon = () => '<svg class="kind mini" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><g class="s"><path class="no" stroke-dasharray="3 2.600" d="M5.500 14.800h6a3 3 0 0 0 0-5.600H8.600a2.700 2.700 0 0 1 0-4.600h3.600"/><circle class="b" cx="3.800" cy="14.800" r="2.300"/><path d="M12.600 1.800h5.200V7h-5.200z"/></g></svg>';
+
+const VIEW_KINDS = { workloads: 'Workload', pods: 'Pod', services: 'Service', configmaps: 'ConfigMap', nodes: 'Node', events: 'Event' };
+export const viewIcon = (view) => (VIEW_KINDS[view] ? kindIcon(VIEW_KINDS[view], 20) : view === 'map' ? mapIcon() : overviewIcon());

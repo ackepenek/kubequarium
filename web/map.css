@@ -1,0 +1,181 @@
+/* The map: lighthouse, pier and boxes. Class names start with "map-". The width of the page decides, not the window: the panel takes room. */
+.map { max-width: 1112px; margin: 0 auto; padding: 0 16px 28px; container: map / inline-size; }
+.map h1 { overflow-wrap: anywhere; text-wrap: balance; }
+.map-note { color: var(--muted); }
+.map-refused { margin-top: 12px; padding: 8px 12px; border-radius: 8px; background: var(--sunk); }
+.map-old > :not(h1) { opacity: .6; }
+.map .overview-match { margin: 8px 0 0; }
+
+/* TILES: one for each namespace */
+.map-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 164px), 1fr)); gap: 8px; margin-top: 16px; }
+.map-tile { display: grid; gap: 2px; padding: 8px 12px 10px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); text-decoration: none; }
+.map-tile:hover { border-color: var(--line-strong); background: var(--sunk); }
+.map-tile b { display: flex; min-width: 0; font-weight: 600; }
+.map-tile-state { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.map-tile-broken { border-color: var(--bad-t); }
+.map-tile-broken .map-tile-state { color: var(--bad-t); font-weight: 600; }
+.map-tile-count { display: flex; gap: 12px; margin-top: 2px; }
+.map-fine { margin-top: 28px; }
+.map-fine .map-tiles { margin-top: 8px; }
+.map-tile-count > span { display: inline-flex; align-items: center; gap: 4px; }
+.map-calm { display: grid; justify-items: center; gap: 12px; padding: 40px 0; text-align: center; }
+
+/* THREE COLUMNS */
+.map-way, .map-heads { display: grid; grid-template-columns: clamp(186px, 27cqw, 290px) minmax(0, 1fr); column-gap: clamp(44px, 9cqw, 110px); align-items: center; }
+.map-stop, .map-heads { --quay: minmax(196px, 1fr); }
+.map-stop { display: grid; grid-template-columns: clamp(176px, 25cqw, 272px) minmax(196px, 1fr); column-gap: clamp(36px, 7cqw, 84px); align-items: center; }
+.map-heads { grid-template-columns: clamp(186px, 27cqw, 290px) clamp(176px, 25cqw, 272px) minmax(196px, 1fr); column-gap: 0; margin: 20px 0 8px; padding: 0 14px; align-items: start; }
+.map-heads > div { display: flex; align-items: flex-start; gap: 8px; }
+.map-heads > :nth-child(2) { margin-left: clamp(44px, 9cqw, 110px); margin-right: calc(-1 * clamp(44px, 9cqw, 110px)); }
+.map-heads > :nth-child(3) { margin-left: calc(clamp(44px, 9cqw, 110px) + clamp(36px, 7cqw, 84px)); }
+.map-heads b { margin-right: 6px; font: 700 16px/22px var(--heading); }
+.map-heads p { max-width: 230px; }
+.map-only-services .map-way { grid-template-columns: minmax(0, 1fr); }
+.map-only-services .map-houses { display: none; }
+.map-heads.map-only-services { grid-template-columns: clamp(176px, 25cqw, 272px) minmax(196px, 1fr); }
+.map-heads.map-only-services > :nth-child(1) { display: none; }
+.map-heads.map-only-services > :nth-child(2) { margin: 0; }
+.map-heads.map-only-services > :nth-child(3) { margin-left: clamp(36px, 7cqw, 84px); }
+
+/* One namespace is one harbour, with the sea at its foot. */
+.map-group { position: relative; margin-top: 12px; padding: 14px 14px 44px; overflow: hidden; background: var(--sky); border-radius: 16px; }
+.map-group h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.map-group h2 a { display: flex; min-width: 0; color: var(--ink); text-decoration: none; }
+.map-group h2 a:hover { text-decoration: underline; }
+.map-water { position: absolute; inset: auto 0 0; height: 24px; overflow: hidden; background: none; }
+.map-water .wave { width: 1200px; }
+.map-scene { position: relative; }
+.map-ways { display: grid; gap: 18px; }
+.map-houses, .map-stops { display: grid; gap: 12px; min-width: 0; }
+.map-none { justify-self: end; }
+.map-more { margin-top: 16px; color: var(--accent); }
+
+/* CARDS */
+.map-card { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.map-card:is(:hover, :focus-within):not([data-ghost]) { border-color: var(--line-strong); }
+.map-card[data-broken] { border-color: var(--bad-t); }
+.map-card[data-chosen] { outline: 3px solid var(--accent); outline-offset: -1px; }
+.map-card[data-ghost] { border-style: dashed; border-color: var(--line-strong); }
+.map-card[data-ghost][data-broken], .map-card[data-ghost]:has(.map-break) { border-color: var(--bad-t); }
+.map-picture { flex: none; align-self: flex-end; }
+.map-text { display: grid; flex: 1 1 0; gap: 2px; min-width: 0; }
+.map-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-wrong { flex: 1 0 100%; margin-top: 8px; padding-bottom: 4px; }
+.map-wrong:empty { display: none; }
+.map-open { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 24px; font-weight: 600; border-radius: 4px; }
+.map-open::after { content: ""; position: absolute; inset: 0; border-radius: 12px; } /* the whole card is the button */
+.map-open:hover:not(:disabled) > .map-name { text-decoration: underline; }
+.map-open:focus-visible { outline: none; }
+.map-open:focus-visible::after { outline: 3px solid var(--accent); outline-offset: 2px; }
+.map-open > .icon { color: var(--muted); }
+.map-open:disabled { opacity: 1; }
+.map-open:disabled > .icon { display: none; }
+.map-words { display: grid; gap: 2px; min-width: 0; font-size: 13px; line-height: 18px; }
+.map-words p { min-width: 0; }
+.map-line-of, .map-path { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.map-host, .map-ports, .map-outside { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-tls { flex: none; color: var(--fine-t); }
+.map-rule { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
+.map-path { font: 400 12.5px/18px var(--mono); }
+.map-path > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-leads { display: none; }
+.map-break { display: flex; align-items: flex-start; gap: 6px; color: var(--bad-t); font-weight: 600; overflow-wrap: anywhere; }
+.map-break .warning { margin-top: 1px; }
+.button.map-help { position: relative; z-index: 1; justify-self: start; min-height: 30px; margin-top: 4px; padding: 0 10px; font-size: 13px; color: var(--accent); white-space: nowrap; }
+.map-quay { flex-flow: column nowrap; align-items: stretch; gap: 6px; min-height: 76px; justify-content: center; }
+.map-stand { display: flex; align-items: flex-end; min-height: 46px; border-bottom: 4px solid var(--plank-line); }
+.map-boxes { --slot: 44px; position: relative; z-index: 1; display: flex; margin-bottom: -7px; }
+.map-stand .overview-more { position: relative; z-index: 1; align-self: center; margin-top: 8px; }
+.map-nobody { display: grid; place-items: center; width: 38px; height: 34px; border: 2px dashed var(--line-strong); border-radius: 6px; color: var(--muted); font-weight: 600; }
+.map-ship { display: flex; align-items: center; gap: 6px; }
+
+/* A ring holds the end of a rope. */
+.map-ring { position: absolute; top: calc(50% - 6px); width: 12px; height: 12px; border: 3px solid var(--wood); border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 1px var(--edge); }
+.map-rule .map-ring { right: -19px; }
+.map-card > .map-ring { left: -7px; }
+.map-card > .map-ring + .map-ring { left: auto; right: -7px; }
+.map-pier[data-ghost] > .map-ring + .map-ring, .map-pier[data-alone] > .map-ring:not(.map-ring + .map-ring) { display: none; }
+
+/* ROPES */
+.map-ropes { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.map-rope path { fill: none; stroke-linecap: round; }
+.map-shade { stroke: var(--edge); stroke-width: 5; }
+.map-cord { stroke: var(--wood); stroke-width: 2.8; }
+.map-rope-broken .map-shade { display: none; }
+.map-rope-broken .map-cord { stroke: var(--bad-t); stroke-width: 3.4; stroke-dasharray: 7 6; }
+.map-rope:is(.map-rope-asleep, .map-rope-hidden, .map-rope-unknown) .map-shade { display: none; }
+.map-rope:is(.map-rope-asleep, .map-rope-hidden, .map-rope-unknown) .map-cord { stroke: var(--line-strong); stroke-width: 2.4; stroke-dasharray: 1 7; }
+.map-bang { fill: var(--warn); stroke: var(--fig); stroke-width: 1.6; }
+.map-rope .map-bang-sign { stroke: var(--fig); stroke-width: 2.4; }
+.map-snap { transform-box: fill-box; transform-origin: 50% 50%; }
+.map-parcel { position: absolute; left: 0; top: 0; z-index: 3; width: 24px; height: 24px; offset-rotate: 0deg; pointer-events: none; }
+
+/* Only the opacity: what belongs to the way stays bright. */
+.map-lit [data-part]:not([data-on]), .map-lit .map-none { opacity: .42; }
+.map-lit [data-part]:not([data-on]) [data-part] { opacity: 1; }
+
+/* DRAWINGS */
+.map-art { display: block; overflow: hidden; }
+.map-art path { stroke-linejoin: round; stroke-linecap: round; }
+.map-sea { fill: var(--wave); }
+.map-rock { fill: var(--metal); stroke: var(--edge); stroke-width: 2; }
+.map-wall { fill: var(--cream); }
+.map-stripe { fill: var(--bad); }
+.map-line { fill: none; stroke: var(--edge); stroke-width: 2; }
+.map-door { fill: var(--edge); }
+.map-lamp { fill: var(--sunk); stroke: var(--edge); stroke-width: 2; }
+.map-lamp-on { fill: var(--warn); }
+.map-roof { fill: var(--wood); stroke: var(--edge); stroke-width: 2; }
+.map-light { fill: var(--warn); opacity: .35; }
+.map-post { fill: none; stroke: var(--grain); stroke-width: 4; }
+.map-deck { fill: var(--wood); stroke: var(--edge); stroke-width: 2; }
+.map-grain { stroke: var(--edge); stroke-width: 1; opacity: .4; }
+.map-sign { fill: var(--cream); stroke: var(--edge); stroke-width: 2; }
+.map-bollard { fill: var(--metal); stroke: var(--edge); stroke-width: 1.8; }
+.map-missing > :not(.map-sea, .map-cross), .map-hidden > :not(.map-sea) { fill: none; stroke: var(--line-strong); stroke-width: 2; stroke-dasharray: 4 4; opacity: 1; }
+.map-cross { fill: none; stroke: var(--bad-t); stroke-width: 4; }
+.map-pack { fill: var(--plank); stroke: var(--edge); stroke-width: 2; stroke-linejoin: round; }
+.map-ribbon { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; }
+
+/* Beside the panel: smaller drawings, so that three columns fit */
+@container map (max-width: 780px) {
+  .map-way { grid-template-columns: 170px minmax(0, 1fr); column-gap: 46px; }
+  .map-stop { grid-template-columns: 170px minmax(0, 1fr); column-gap: 40px; }
+  .map-heads { grid-template-columns: 170px 170px minmax(0, 1fr); }
+  .map-heads > :nth-child(2) { margin-left: 46px; margin-right: -46px; }
+  .map-heads > :nth-child(3) { margin-left: 86px; }
+  .map-only-services .map-stop, .map-heads.map-only-services { grid-template-columns: 200px minmax(0, 1fr); }
+  .map-heads .kind { display: none; }
+  .map-house .map-art { width: 42px; height: 57px; }
+  .map-pier .map-art { width: 48px; height: 42px; }
+  .map-card { padding: 8px 10px; }
+  .button.map-help { padding: 0 8px; font-size: 12.5px; }
+  .map-rule .map-ring { right: -17px; }
+}
+
+/* THE LIST: too narrow for three columns, so one under the other, and no ropes */
+@container map (max-width: 655px) {
+  .map-heads, .map-ring, .map-ropes { display: none; }
+  .map-way, .map-stop, .map-only-services .map-way { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .map-stops { margin-left: 20px; }
+  .map-only-services .map-stops { margin-left: 0; }
+  .map-quay { margin-left: 20px; min-height: 0; }
+  .map-stops .map-card::before { content: ""; position: absolute; left: -13px; top: -9px; width: 12px; height: calc(50% + 9px); border: solid var(--wood); border-width: 0 0 3px 3px; border-radius: 0 0 0 8px; }
+  .map-stops .map-card[data-broken]::before { border-color: var(--bad-t); border-style: dashed; }
+  .map-only-services .map-pier::before { display: none; }
+  .map-none { display: none; }
+  .map-ways { gap: 24px; }
+  .map-leads { display: inline; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-width: 799px) {
+  .map { padding: 0 0 16px; }
+  .button.map-help { min-height: 40px; }
+  .map-group { padding: 12px 12px 40px; }
+}
+
+/* THE PANEL OF AN INGRESS, see ingress-view.js */
+.ingress-host { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; overflow-wrap: anywhere; }
+.ingress-tls { display: inline-flex; align-items: center; gap: 4px; color: var(--fine-t); }
+.ingress-rule { padding: 8px 0; overflow-wrap: anywhere; }
+.ingress-rule + .ingress-rule { border-top: 1px solid var(--line); }
+.ingress-to { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }

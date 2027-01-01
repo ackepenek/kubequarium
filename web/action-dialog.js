@@ -1,19 +1,22 @@
-// The dialog for all changes: scale, restart, delete a pod (7.4 and 7.5), rollback, pause and resume (design-rollout.md).
-// It is mounted once and stays. No other module calls source.act().
+// The dialog for all changes: scale, restart, delete a pod (7.4 and 7.5), rollback, pause and resume (design-rollout.md), cordon and uncordon.
+// It is mounted once and stays. Only bulk.js and drain.js call source.act() too: they have dialogs of their own.
 import { DEMO } from './app.js';
+import { createDrain, nodeUid } from './drain.js';
 import { figure } from './figure.js';
 import { changeList } from './history.js';
 import { icon } from './icons.js';
 import { APP_NAME } from './name.js';
+import { actionsOf, scopeOf } from './panel-views.js';
 import { follow, forget, track } from './progress.js';
 import { isOld, podsOf, podState } from './state.js';
 import { copy, count, draw, el, kubectl, toast } from './ui.js';
+import { unlockText } from './unlock.js';
 
 const MOST = 500; // the program refuses more
 const MOST_BOXES = 20;
 const DOUBLE_CLICK_MS = 400;
-const WORDS = { scale: 'Scale', restart: 'Restart', delete: 'Delete pod', rollback: 'Go back', pause: 'Pause', resume: 'Resume' };
-const titleOf = ({ verb, name, revision }) => (verb === 'rollback' ? `Go back ${name} to revision ${revision}?` : `${WORDS[verb]} ${name}?`);
+const WORDS = { scale: 'Scale', restart: 'Restart', delete: 'Delete pod', rollback: 'Go back', pause: 'Pause', resume: 'Resume', cordon: 'Cordon', uncordon: 'Uncordon' };
+const titleOf = ({ verb, name, revision }) => (verb === 'rollback' ? `Go back to revision ${revision} of ${name}?` : `${WORDS[verb]} ${name}?`);
 const CHANGED = 'It changed in the meantime. Look at the history again.';
 
 const FAILED = {
@@ -22,7 +25,7 @@ const FAILED = {
   badkey: () => 'This tab has no right to change things. Open the address from your terminal.',
   invalid: ({ message }) => `The request is not valid: ${message}`,
   unauthorized: () => 'Your login for this cluster does not work. Log in again in your terminal, then try again.',
-  forbidden: ({ ns, message }) => `Your user may not do this in ${ns}. ${message}`,
+  forbidden: ({ ns, message }) => `Your user may not do this${ns ? ` in ${ns}` : ''}. ${message}`,
   gone: ({ verb }) => (verb === 'rollback' ? 'This revision or its workload does not exist any more. Look at the history again.' : 'It does not exist any more.'),
   conflict: ({ verb }) => (verb === 'rollback' ? CHANGED : 'It changed in the meantime. Look again, then try again.'),
   rejected: ({ message }) => `The cluster refused it: ${message}`,
@@ -65,6 +68,8 @@ function whyNot(verb, object) {
   if ((verb === 'restart' || verb === 'rollback') && object.paused) return `This ${object.kind.toLowerCase()} is paused.`;
   if (verb === 'pause' && object.paused) return 'It is paused already.';
   if (verb === 'resume' && !object.paused) return 'It is not paused any more.';
+  if (verb === 'cordon' && object.unschedulable) return 'It is closed already.';
+  if (verb === 'uncordon' && !object.unschedulable) return 'It is open already.';
   if (verb !== 'delete') return '';
   if (object.ownerKind === 'Node') return 'The node manages this pod.';
   return object.phase === 'Terminating' ? 'It is already leaving.' : '';
@@ -86,7 +91,14 @@ function scaleTexts({ kind, ready, desired }) {
   ];
 }
 
+function cordonTexts({ name }, store) {
+  const pods = [...store.pods.values()].filter((pod) => pod.node === name).length;
+  return [el('p', null, 'It closes for new pods.'), el('p', null, pods ? `The ${count(pods, 'pod')} on it ${pods === 1 ? 'stays and runs' : 'stay and run'} on.` : 'There is no pod on it.')];
+}
+
 const TEXTS = {
+  cordon: cordonTexts,
+  uncordon: () => [el('p', null, 'It opens for new pods. Pods that left do not come back by themselves.')],
   scale: scaleTexts,
   restart: (object) => [el('p', null, restartText(object))],
   delete: deleteTexts,
@@ -114,13 +126,19 @@ async function copyWith(button, code) {
   button.lastChild.textContent = ok ? 'Copied' : 'Press Ctrl+C';
   setTimeout(() => { button.lastChild.textContent = before; }, 2000);
 }
-const copyButton = (text, look, code) => el('button', { class: `button ${look}`, 'data-text': text, onclick: ({ currentTarget }) => copyWith(currentTarget, code) }, draw(icon('copy')), el('span', { 'aria-live': 'polite' }, text));
+export const copyButton = (text, look, code, label) => el('button', { class: `button ${look}`, 'data-text': text, 'aria-label': label, onclick: ({ currentTarget }) => copyWith(currentTarget, code) }, draw(icon('copy')), el('span', { 'aria-live': 'polite' }, text));
 
-function targetRows(task) {
+// Why nothing can be changed here, and the command that allows it.
+export function lockBox(lock, context) {
+  const { title, text, command } = unlockText(lock, context), code = el('code', null, command);
+  return [el('p', null, el('strong', null, `${title}.`), ` ${text}`), command && el('div', { class: 'action-dialog-unlock' }, el('pre', null, code), copyButton('Copy', 'action-dialog-copy', code, 'Copy the command that allows changes'))].filter(Boolean);
+}
+
+export function targetRows(task) {
   const { context, action, info } = task;
   const [name, cluster] = context === DEMO ? ['Demo cluster', 'Pretend data, nothing real changes']
     : [context, info?.contexts.find((c) => c.name === context)?.cluster || 'not known'];
-  return [['Context', name], ['Cluster', cluster], ['Namespace', action.ns]].map(([label, value]) => el('div', null, el('dt', { class: 'muted' }, label), el('dd', null, value)));
+  return [['Context', name], ['Cluster', cluster], ...(action.ns ? [['Namespace', action.ns]] : [])].map(([label, value]) => el('div', null, el('dt', { class: 'muted' }, label), el('dd', null, value)));
 }
 
 export function mount(root, ctx) {
@@ -131,7 +149,8 @@ export function mount(root, ctx) {
   root.setAttribute('aria-labelledby', 'action-dialog-title');
 
   const placeNow = () => `${nav.get().context}\n${ctx.source()?.ns ?? ''}`;
-  const find = ({ kind, ns, name }) => (kind === 'Pod' ? store.pods.get(`${ns}/${name}`) : store.workloads.get(`${kind}/${ns}/${name}`)) || null;
+  const drain = createDrain(ctx);
+  const find = ({ kind, ns, name }) => (kind === 'Node' ? store.nodes.get(name) : kind === 'Pod' ? store.pods.get(`${ns}/${name}`) : store.workloads.get(`${kind}/${ns}/${name}`)) || null;
 
   function wantedNumber() {
     const text = ui.input.value.trim();
@@ -157,11 +176,12 @@ export function mount(root, ctx) {
   // Why the button is off, or ''.
   function blocked(object) {
     const { verb, kind, name } = task.action, { kinds } = store.status;
-    const entry = kinds[kind === 'Pod' ? 'pod' : `workload/${kind}`];
+    const entry = kinds[{ Pod: 'pod', Node: 'node' }[kind] || `workload/${kind}`];
     if (isOld(store.status)) return 'The data is old. Wait until the cluster answers again.';
     if (!entry.synced || entry.error) return 'The data is not complete yet. Wait a moment.';
     if (verb === 'rollback' && (object ? object.generation !== task.action.generation : find(task.action))) return CHANGED;
     if (!object) return `${name} does not exist any more.`;
+    if (kind === 'Node') return whyNot(verb, object) || actionsOf(kind, object, scopeOf(ctx))[0].reason;
     if (verb !== 'scale') return whyNot(verb, object);
     if (wantedNumber() === null) return `Choose a number from 0 to ${MOST}.`;
     return wantedNumber() === object.desired ? 'Choose another number.' : '';
@@ -206,9 +226,11 @@ export function mount(root, ctx) {
       tickText: el('span'),
       code,
       copy: copyButton('Copy', 'quiet action-dialog-copy', code),
-      copyMain: copyButton('Copy command', 'main', code),
+      copyMain: copyButton('Copy kubectl command', 'main', code),
       error: el('p', { class: 'action-dialog-error', role: 'alert' }),
       why: el('p', { class: 'action-dialog-why', role: 'status' }),
+      lock: el('div', { class: 'action-dialog-lock' }),
+      same: el('span', { class: 'small muted' }),
       cancel: el('button', { class: 'button', onclick: () => root.close() }),
       confirm: el('button', { class: `button ${verb === 'delete' ? 'danger' : 'main'}`, onclick: confirm }),
     };
@@ -221,8 +243,8 @@ export function mount(root, ctx) {
       verb === 'rollback' && el('div', { class: 'action-dialog-undo' }, el('h3', null, 'What will change'), action.undo.length ? changeList(action.undo) : el('p', null, 'No difference was found.')),
       ui.texts, ui.risk,
       el('div', { class: 'action-dialog-command' },
-        el('div', null, el('span', { class: 'small muted' }, task.context === DEMO ? 'On a real cluster, the same as' : 'Same as'), ui.copy), el('pre', null, code)),
-      ui.error, ui.why,
+        el('div', null, ui.same, ui.copy), el('pre', null, code)),
+      ui.lock, ui.error, ui.why,
       el('div', { class: 'action-dialog-buttons' }, ui.cancel, ui.copyMain, ui.confirm));
     root.replaceChildren(ui.box);
   }
@@ -266,16 +288,29 @@ export function mount(root, ctx) {
 
     put(ui.error, failure ? failedText(failure, action, task.info) : '');
     ui.error.hidden = !failure;
-    const why = { readonly: 'This cluster is read-only here.', nokey: 'Read-only in this tab. To make changes, open the address from your terminal.' }[lock] || (sending ? '' : reason);
+    const why = locked || sending ? '' : reason;
     put(ui.why, why);
     ui.why.hidden = !why;
-    ui.why.toggleAttribute('data-lock', locked);
+    ui.lock.hidden = !locked;
+    if (locked && ui.lock.dataset.lock !== lock) { // made one time, so that a click on its button is not lost
+      ui.lock.dataset.lock = lock;
+      ui.lock.replaceChildren(...lockBox(lock, task.context));
+    }
+    put(ui.same, locked ? 'Do it yourself in a terminal' : task.context === DEMO ? 'On a real cluster, the same as' : 'Same as');
 
     put(ui.cancel, locked ? 'Close' : 'Cancel');
     ui.cancel.disabled = sending;
     ui.confirm.hidden = locked;
     ui.confirm.disabled = sending || Boolean(reason) || (Boolean(needed) && !ui.tick.checked);
     put(ui.confirm, sending ? 'Sending...' : verb === 'scale' && wantedNumber() !== null ? `Scale to ${wantedNumber()}` : WORDS[verb]);
+  }
+
+  // A node comes without its uid, so it is read first. Then nothing is sent if the page went somewhere else.
+  async function send(source, action, object) {
+    if (action.kind !== 'Node') return source.act(action);
+    const found = await nodeUid(source, object);
+    if (!found.ok) return found;
+    return ctx.source() === source ? source.act({ ...action, uid: found.uid }) : { ok: false, code: 'conflict', message: '' };
   }
 
   async function confirm(event) {
@@ -289,7 +324,7 @@ export function mount(root, ctx) {
     refresh();
     ui.box.focus({ preventScroll: true }); // a button that is off cannot keep the focus
 
-    const answer = await ctx.source().act(action);
+    const answer = await send(ctx.source(), action, mine.object);
     mine.sending = false;
     const isOpen = task === mine && root.open, samePlace = sentFrom === placeNow();
     const name = samePlace ? action.name : `${action.name} in ${mine.context === DEMO ? 'the demo' : mine.context}`;
@@ -306,6 +341,7 @@ export function mount(root, ctx) {
   }
 
   show = (action) => {
+    if (action.verb === 'drain') return drain.open(action);
     if (root.open) return;
     const object = find(action);
     if (!object) return toast(`${action.name} does not exist any more.`, 'warn');
@@ -344,5 +380,5 @@ export function mount(root, ctx) {
     if (nav.get().context !== task.context) root.close(); else refresh();
   }
   const offs = [store.on(onChange), nav.on(onChange)];
-  return { destroy: () => offs.forEach((off) => off()) };
+  return { destroy() { offs.forEach((off) => off()); drain.destroy(); } };
 }

@@ -22,6 +22,7 @@ func TestContract(t *testing.T) {
 		"info": &apiInfo{}, "message": &apiMessage{Object: &apiError{}}, "logLine": &apiLogLine{}, "action": &apiAction{},
 		"history": &apiHistory{}, "result": &apiResult{}, "problem": &apiProblem{}, "pod": &apiPod{}, "workload": &apiWorkload{},
 		"service": &apiService{}, "node": &apiNode{}, "usage": &apiUsage{}, "namespace": &apiNamespace{}, "event": &apiEvent{},
+		"ingress": &apiIngress{}, "object": &apiObject{}, "configmaps": &apiConfigMaps{},
 	}
 	if len(types) != len(examples) {
 		t.Fatalf("%d types, %d examples", len(types), len(examples))

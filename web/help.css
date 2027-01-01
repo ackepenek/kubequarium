@@ -10,7 +10,7 @@
 .help-states { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .help-states li { gap: 8px; }
 .help-keys { columns: 300px 2; column-gap: 32px; }
-.help-keys div { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: baseline; padding: 3px 0; break-inside: avoid; }
+.help-keys div { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; padding: 3px 0; break-inside: avoid; }
 .help-keys dt { display: flex; gap: 4px; }
 .help-keys kbd { min-width: 22px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--sunk); font: 400 12.5px/20px var(--mono); text-align: center; }
 [data-no-letters] .help-letter { opacity: .55; }

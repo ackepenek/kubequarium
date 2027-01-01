@@ -6,6 +6,11 @@
   "message": { "kind": "workload", "type": "ERROR", "object": { "code": "forbidden", "text": "jobs is forbidden" }, "source": "Job" },
   "logLine": { "container": "app", "time": "2026-01-02T03:04:05.123Z", "line": "", "note": "the last run", "code": "other", "end": { "exitCode": 3 } },
   "action": { "verb": "scale", "kind": "Deployment", "ns": "shop", "name": "web", "replicas": 0, "uid": "u1", "revision": 2, "generation": 4 },
+  "object": { "yaml": "apiVersion: v1\ndata:\n  color: <hidden>\nkind: ConfigMap\n", "hidden": 1, "resourceVersion": "812" },
+  "configmaps": {
+    "items": [{ "id": "shop/settings", "ns": "shop", "name": "settings", "created": "2026-01-02T03:04:05Z", "immutable": false, "keys": [{ "name": "color", "bytes": 4 }] }],
+    "more": false
+  },
   "history": {
     "uid": "u2", "generation": 4, "more": false,
     "revisions": [{
@@ -34,7 +39,14 @@
   },
   "service": {
     "id": "shop/web", "ns": "shop", "name": "web", "created": null, "type": "ClusterIP", "clusterIP": "10.96.0.1", "external": [], "selector": { "app": "web" },
-    "ports": [{ "name": "http", "port": 80, "target": "http", "nodePort": 0, "protocol": "TCP" }]
+    "ports": [{ "name": "http", "port": 80, "target": "http", "nodePort": 0, "protocol": "TCP" }], "notReadyToo": false
+  },
+  "ingress": {
+    "id": "shop/web", "ns": "shop", "name": "web", "created": "2026-01-02T03:04:05Z", "class": "nginx", "address": ["192.0.2.10"], "tls": [{ "hosts": ["shop.example"] }],
+    "rules": [
+      { "host": "shop.example", "path": "/", "pathType": "Prefix", "service": "web", "port": "http", "resource": false, "fallback": false },
+      { "host": "", "path": "", "pathType": "", "service": "web", "port": "80", "resource": false, "fallback": true }
+    ]
   },
   "node": { "id": "node-a", "name": "node-a", "created": null, "ready": true, "unschedulable": false, "version": "v1.34.0", "cpu": 8, "memoryMi": 32768, "maxPods": 110, "conditions": [] },
   "usage": { "pods": { "shop/web-1": { "app": { "cpuM": 12, "memMi": 60 } } }, "nodes": { "node-a": { "cpuM": 900, "memMi": 8192 } }, "error": { "code": "missing", "text": "not found" } },
